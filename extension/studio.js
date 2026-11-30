@@ -93,6 +93,10 @@ function logoTouch(c){ // share of a colour's edge that touches other logo colou
   if(!S.idx||!S.work) return 0; const k=S.clusters.indexOf(c), {w,h}=S.work, idx=S.idx; let lg=0, pg=0;
   for(let y=1;y<h-1;y++) for(let x=1;x<w-1;x++){ const i=y*w+x; if(idx[i]!==k) continue; for(const j of [i-1,i+1,i-w,i+w]){ const v=idx[j]; if(v===k) continue; if(v===255||(S.clusters[v]&&S.clusters[v].bg)) pg++; else lg++; } }
   return lg+pg? lg/(lg+pg) : 0; }
+function touchYarns(c){ // yarns of the logo colours making up at least a tenth of this colour's edge
+  const out=new Set(); if(!S.idx||!S.work) return out; const k=S.clusters.indexOf(c), {w,h}=S.work, idx=S.idx, n=new Map(); let t=0;
+  for(let y=1;y<h-1;y++) for(let x=1;x<w-1;x++){ const i=y*w+x; if(idx[i]!==k) continue; for(const j of [i-1,i+1,i-w,i+w]){ const v=idx[j]; if(v===k||v===255) continue; t++; const cl=S.clusters[v]; if(cl&&!cl.bg) n.set(v,(n.get(v)||0)+1); } }
+  for(const [v,m] of n) if(m>=0.1*t) out.add(S.clusters[v].yarn); return out; }
 function applyLogoYarn0(){ const p=pal();
   if(S.logoYarn==="auto" && S.logoWord && S.clusters.length){ // the instructions name a plain colour: that colour of the artwork (its backdrop too), else the nearest yarn
     const fam=w=>w==="gold"?["gold","yellow"]:w==="blue"?["blue"]:[w];
@@ -110,8 +114,9 @@ function applyLogoYarn0(){ const p=pal();
       // Amaranta 5169639 on a C29 Navy mat, which went C27 Mid Blue and turned the pink flower blue): it is the mat
       if(mat){ const d2=de2000(c.lab,mat.lab); if(d2<15 && d2<0.5*bd && logoTouch(c)>=0.5){ c.yarn=mat.label; c.de=d2; c.hole=true; continue; } } // shading clings to other colours; dark lettering of its own (Koronidis 5166599) touches the page
       c.yarn=b.label; c.de=bd; } return; }
+  if(S.logoYarn==="auto" && S.textYarn){ const ty=yarnBy(p,S.textYarn); if(ty) for(const c of S.clusters) if(!c.bg && chromaOf(c.lab)<12){ c.yarn=ty.label; c.de=de2000(c.lab,ty.lab); } }
   if(S.logoYarn==="auto"){ // near-black lettering is black yarn (designers use black, not charcoal or anthracite: Gransier, Dreelside)
-    const blk=extremeYarn(p,true); if(blk) for(const c of S.clusters) if(!c.bg && c.lab[0]<16 && chromaOf(c.lab)<8){ c.yarn=blk.label; c.de=de2000(c.lab,blk.lab); }
+    const blk=extremeYarn(p,true); if(blk && !S.textYarn) for(const c of S.clusters) if(!c.bg && c.lab[0]<16 && chromaOf(c.lab)<8){ c.yarn=blk.label; c.de=de2000(c.lab,blk.lab); }
     return; }
   const y=yarnBy(p,S.logoYarn); if(!y) return; const page=S.clusters.find(c=>c.bg&&!c.panel), mat=yarnBy(p,S.bg);
   // one order colour for the logo: the paper-white details drawn inside the black artwork stay the mat colour, or the whole
@@ -417,12 +422,12 @@ function analyze(){
   let panelC=-1;
   { const K=cents.length, bx=new Int32Array(K*4); for(let k=0;k<K;k++){ bx[k*4]=w; bx[k*4+1]=h; bx[k*4+2]=-1; bx[k*4+3]=-1; }
     let fg=0; for(let y=0;y<h;y++) for(let x=0;x<w;x++){ const v=idx[y*w+x]; if(v===TR||v===bgC) continue; fg++; const o=v*4; if(x<bx[o])bx[o]=x; if(y<bx[o+1])bx[o+1]=y; if(x>bx[o+2])bx[o+2]=x; if(y>bx[o+3])bx[o+3]=y; }
-    let best=0; const edgeTR=edge[cents.length]>=0.5*edgeN; 
+    let best=0; const edgeTR=edge[cents.length]>=0.5*edgeN; let fgE=fg; if(S.bgConn) for(let i=0;i<N;i++) if(idx[i]===bgC && !S.bgConn[i]) fgE++; /* enclosed page-coloured pixels count on both sides */
     for(let k=0;k<K;k++){ if(k===bgC || cnt[k]<0.3*fg || bx[k*4+2]<0) continue; const x0=bx[k*4],y0=bx[k*4+1],x1=bx[k*4+2],y1=bx[k*4+3], A=(x1-x0+1)*(y1-y0+1);
-      if(A<0.15*N) continue; let inside=0; for(let y=y0;y<=y1;y++) for(let x=x0;x<=x1;x++){ const v=idx[y*w+x]; if(v!==TR && v!==bgC) inside++; }
+      if(A<0.15*N) continue; let inside=0; for(let y=y0;y<=y1;y++) for(let x=x0;x<=x1;x++){ const i=y*w+x, v=idx[i]; if(v!==TR && (v!==bgC || (S.bgConn && !S.bgConn[i]))) inside++; } /* page-coloured lettering on the panel counts as filled (Stans & Press 5176836: black text on a grey mat mock-up with a dark rubber edge) */
       // a shaped badge on a transparent page that is mostly covered by the logo stays logo (Burger King's cream bun rim, 5168479)
       const badge= bgC<0 && edgeTR && cnt[k]<0.45*fg && cnt[k]<0.95*A && inside<0.95*A;
-      if(inside>=0.97*fg && inside>=0.9*A && cnt[k]>best && !badge){ best=cnt[k]; panelC=k; } } }
+      if(inside>=0.97*fgE && inside>=0.9*A && cnt[k]>=0.5*A && cnt[k]>best && !badge){ best=cnt[k]; panelC=k; } } } /* the panel colour itself covers most of its box: a card, not a frame or a ring (Amaranta, Parc Fermé) */
   // Artwork drawn in the page colour on the panel (an outline frame, lettering) is logo, not background.
   if(panelC>=0 && S.bgConn){ const nk=cents.length; let moved=0; for(let i=0;i<N;i++) if(idx[i]===bgC && !S.bgConn[i]){ idx[i]=nk; moved++; }
     if(moved){ cents.push({lab:cents[bgC].lab.slice()}); cnt=new Float64Array(cents.length); trN=0; for(let i=0;i<N;i++){ const v=idx[i]; if(v===TR){trN++; continue;} cnt[v]++; } } }
@@ -482,6 +487,20 @@ function analyze(){
         for(let c=0;c<3;c++){ const dF=F[c]-B[c]; if(Math.abs(dF)>=40) ks.push((A[c]-B[c])/dF); else if(Math.abs(A[c]-B[c])>25) ks.push(-1); }
         if(ks.length<2 || Math.min(...ks)<0.45 || Math.max(...ks)>0.92 || Math.max(...ks)-Math.min(...ks)>0.08) continue;
         const [keep,go]= cnt[a]>=cnt[b]? [a,b] : [b,a]; for(let i=0;i<N;i++) if(idx[i]===go) idx[i]=keep; cnt[keep]+=cnt[go]; cnt[go]=0; S.shadeMerged=labHex(cents[go].lab)+" → "+labHex(cents[keep].lab); } } }
+  // A photo backdrop in shades of the page colour (Harvesters Leeds 5176760: a lighter blue sky and figure behind the lettering on
+  // a dark blue picture): a colour of the page's hue that runs into the picture edge is backdrop, not logo. The mat is one solid colour.
+  S.backdropDropped=0;
+  if(bgC>=0 && !S.cleanup){ const B=cents[bgC].lab, hu=l=>Math.atan2(l[2],l[1]); if(chromaOf(B)>=15) for(let k=0;k<cents.length;k++){ if(k===bgC||k===panelC||!cnt[k]) continue; const C=cents[k].lab;
+      if(chromaOf(C)<15) continue; let dh=Math.abs(hu(C)-hu(B)); if(dh>Math.PI) dh=2*Math.PI-dh; if(dh>0.35 || de2000(C,B)>35) continue;
+      let edgeN=0; for(let x=0;x<w;x++){ if(idx[x]===k) edgeN++; if(idx[(h-1)*w+x]===k) edgeN++; } for(let y=0;y<h;y++){ if(idx[y*w]===k) edgeN++; if(idx[y*w+w-1]===k) edgeN++; }
+      if(edgeN<0.03*(2*w+2*h)) continue; let bx0=w,by0=h,bx1=-1,by1=-1;
+      for(let i=0;i<N;i++) if(idx[i]===k){ idx[i]=bgC; cnt[bgC]++; const x=i%w,y=(i-x)/w; if(x<bx0)bx0=x; if(x>bx1)bx1=x; if(y<by0)by0=y; if(y>by1)by1=y; } cnt[k]=0; S.backdropDropped++;
+      } }
+  if(S.backdropDropped){ // light bits of the backdrop picture left on their own, away from the logo, go with it
+    const M=Math.max(w,h), lm=new Uint8Array(N); for(let i=0;i<N;i++){ const v=idx[i]; lm[i]= v!==TR&&v!==bgC&&v!==panelC?1:0; }
+    const gr=morph(lm,w,h,true,Math.max(2,Math.round(0.012*M))), gc=components(w,h,i=>gr[i]===1,()=>true), sz=new Float64Array(gc.n+1); let tot=0;
+    for(let i=0;i<N;i++) if(lm[i]){ sz[gc.lab[i]]++; tot++; } let G=1; for(let g=2;g<=gc.n;g++) if(sz[g]>sz[G]) G=g;
+    for(let i=0;i<N;i++){ if(!lm[i]) continue; const g=gc.lab[i]; if(g!==G && sz[g]<0.02*tot){ cnt[idx[i]]--; idx[i]=bgC; cnt[bgC]++; } } }
   // Hairlines: thin strokes of a light serif (Beauty Hair Luxury 5168280, gold on cream) blend with the page and
   // fall nearer the page colour, so letters break apart. A page pixel on the line from the page to an ink colour,
   // part-way there and darker than its neighbours on both sides (the middle of a thin line), is ink.
@@ -930,7 +949,10 @@ function contrastSwap(){ const p=pal(), bg=yarnBy(p,S.innerPanel||S.bg); if(!bg)
     const lowL= Math.abs(y.lab[0]-bg.lab[0])<18 && chromaOf(y.lab)<12 && chromaOf(bg.lab)<12;
     if(S.orderLogo && S.logoYarn==='set' && S.logoSet.includes(c.yarn) && c.yarn===bg.label) continue;
     if(c.yarn===bg.label && enclosed(c)) continue; // mat-coloured fill inside an outline of another colour: the mat shows through (Gransier 5169659: red letters outlined in black on a red mat) // the order lists the mat colour as a logo colour: lettering filled in mat colour inside its outline (Top Shop 5168744)
-    if(c.yarn===bg.label || de2000(y.lab,bg.lab)<10 || lowL){ const to=orderCols[0]||extremeYarn(p,bg.lab[0]>50); if(to && to.label!==c.yarn){ S.swapped.push(c.yarn+" → "+to.label); c.yarn=to.label; c.de=de2000(c.lab,to.lab); } } } }
+    if(c.yarn===bg.label || de2000(y.lab,bg.lab)<10 || lowL){ const to=orderCols[0]||extremeYarn(p,bg.lab[0]>50);
+      // a mat-coloured bar holding white lettering (Le Comptoir 5176812): turned white it would swallow the lettering. Leave it in the mat colour.
+      if(to && touchYarns(c).has(to.label)) continue;
+      if(to && to.label!==c.yarn){ S.swapped.push(c.yarn+" → "+to.label); c.yarn=to.label; c.de=de2000(c.lab,to.lab); } } } }
 function assignPixels(data,N,cents){
   const idx=new Uint8Array(N), cache=new Map();
   for(let i=0;i<N;i++){ const p=i*4; if(data[p+3]<128){ idx[i]=255; continue; }
@@ -1797,7 +1819,10 @@ function findCodes(p,text){
       // a code followed by a colour that is not that yarn's colour is another range's code ("A1 Black" on a ColorStar HD
       // order, where A01 is Light Yellow, Lichfield 5169814): the colour word wins
       if(y){ const nw=(text.slice(m.index+m[0].length).match(/^\s*([a-zà-ÿ]+)/i)||[])[1]; if(nw && /^(black|white|grey|gray|red|blue|green|yellow|gold|orange|brown|beige|pink|purple|navy|silver|noir|blanc|negro|blanco|schwarz|wei(ss|ß)|nero|bianco|zwart|wit)$/i.test(nw) && !y.name.toLowerCase().includes(nw.toLowerCase())) y=null; } }
-    else { const cand=byCode.get("|"+(+m[5])); if(cand){ const after=text.slice(m.index+m[0].length, m.index+m[0].length+24).toLowerCase(), before=text.slice(Math.max(0,m.index-24), m.index).toLowerCase();
+    else { let cand=byCode.get("|"+(+m[5]));
+      // a code of another range with its name ("419 Pebble Grey" on a ColorStar order, Bene-fit 5175961): that yarn's nearest here
+      if(!cand){ for(const q of Object.keys(YARNS)){ if(q===p) continue; const o=YARNS[q].find(y=>!y.manual && /^\d+$/.test(y.code) && +y.code===+m[5]); if(o){ const after=text.slice(m.index+m[0].length, m.index+m[0].length+24).toLowerCase(); if(after.trim().startsWith(o.name.toLowerCase().split(" ")[0])){ const nn=nearestYarn(p,o.lab).yarn; if(nn && !seen.has(nn.label)){ seen.add(nn.label); out.push({yarn:nn, at:m.index}); } break; } } } }
+      if(cand){ const after=text.slice(m.index+m[0].length, m.index+m[0].length+24).toLowerCase(), before=text.slice(Math.max(0,m.index-24), m.index).toLowerCase();
         if(after.trim().startsWith(cand.name.toLowerCase().split(" ")[0]) || /colou?r|couleur|farbe|kleur|color|fond|logo|texte?|[ée]criture|lettres|letras|writing|schrift|cod\.?|code/.test(before)) y=cand; } }
     if(y && !seen.has(y.label)){ seen.add(y.label); out.push({yarn:y, at:m.index}); }
   }
@@ -1890,6 +1915,21 @@ function readSpecial(p,sp){
   if(/photo\s*-?\s*realisti|foto\s*-?\s*realist|photoréalist|fotorealist|as a photo|print the photo/.test(t)) res.photo=true;
   if(/(do not|don't|dont|please don't)\s+(remove|delete|leave out)|include all|keep all|nothing removed|alle (texte|details)|nichts (weg|entfern)/.test(t)) res.keepAll=true;
   const old=t.match(/old mat\s*:?\s*(\d{6,})|re-?order|same (design )?as (before|last|old)|wie (die |das )?(alte|letzte)/); if(old) res.notes.push("Reorder"+(old[1]?" of mat "+old[1]:"")+": check the previous design first.");
+  // "White text." with no other logo colour: the lettering (the artwork's black/grey) takes that colour, the coloured parts of
+  // the emblem keep theirs (Stans & Press 5176836: yellow circle stays yellow, black lettering goes white)
+  { const m=sp.match(/\b(white|black|grey|gray|silver|blanc|blanco|wei(?:ss|ß)|wit|zwart|noir|negro|schwarz)\s+(?:text|lettering|letters|writing|texte|schrift)\b|\b(?:text|lettering|letters|writing)\s+(?:(?:in|to|change[ds]?|should be|to be|must be|en)\s+){0,3}(white|black|grey|gray|silver)\b/i);
+    if(m){ const word=(m[1]||m[2]).toLowerCase(), W={blanc:"white",blanco:"white",weiss:"white","weiß":"white",wit:"white",zwart:"black",noir:"black",negro:"black",schwarz:"black",gray:"grey"}[word]||word;
+      const ty=res.logo.find(y=>(y.name||"").toLowerCase().includes(W)) || (W==="white"? extremeYarn(p,false) : W==="black"? extremeYarn(p,true) : null);
+      if(ty && res.logo.length<=2 && !/\blogo\b/i.test(sp.replace(m[0],""))){ res.textYarn=ty; res.logo=[]; /* other colours in such a note are about the paper or older requests (Regus 5176629: the designer kept the red dot) */ res.notes.push("Lettering in "+ty.label+", the emblem keeps its colours (from instructions)."); } } }
+  // A hex colour ("our dark turquoise color is #245056. White text.", Stans & Press 5176836): the nearest yarn. With a separate
+  // colour for the text and no logo word next to the hex, it is the mat colour, as the designer did.
+  for(const m of sp.matchAll(/#([0-9a-f]{6})\b/gi)){ const rgb=hexToRgb("#"+m[1]), y=nearestYarn(p,rgbToLab(...rgb)).yarn; if(!y) continue;
+    const before=sp.slice(Math.max(0,m.index-45),m.index).toLowerCase(), after=sp.slice(m.index+7,m.index+30).toLowerCase();
+    const forLogo=/(logo|text|letter|lettering|writing|schrift|texte?)\W*(?:in|en|=|:)?\W*$/.test(before) || /^\W*(?:for|für|pour|para|voor)?\W*(?:the\s+)?(logo|text|letter)/.test(after);
+    const textCol=/\b(white|black|grey|gray|gold|silver|blanc|blanco|wei(ss|ß)|wit|zwart|noir|negro)\s+(text|lettering|letters|writing|texte|schrift)\b|\b(text|lettering|letters)\s+(in\s+)?(white|black|grey|gray|gold|silver)\b/i.test(sp);
+    const named=res.logo.filter(z=>{ const w=(z.name||"").split(" ").pop().toLowerCase(); return w.length>3 && before.includes(w); });
+    if(!forLogo && textCol){ res.bg=y; res.logo=res.logo.filter(z=>!named.includes(z)); res.notes.push("Mat "+y.label+" (nearest to #"+m[1]+", from instructions)."); }
+    else if(!res.logo.includes(y)){ res.logo=res.logo.filter(z=>!named.includes(z)); res.logo.push(y); res.notes.push("Logo "+y.label+" (nearest to #"+m[1]+", from instructions)."); } }
   return res;
 }
 function fillFromOrder(txt){
@@ -1899,7 +1939,7 @@ function fillFromOrder(txt){
   const num=v=>parseFloat(String(v).replace(",","."));
   const done=[], missed=[];
   // every order starts from a clean slate
-  S.edgeCm=null; S.alignX=null; S.alignY=null; S.fill=false; S.stackReq=false; S.removeWord=null; S.logoCm=null; S.bigger=1; S.logoWord=null; S.colourMap=[]; S.innerPanel=null; S.bgLocked=false; S.bgSrc=null; S.bgOrder=null; S.photoReq=false; S.photoUser=false; S.logoSet=[]; S.logoYarn="auto"; S.photo=false; S.keepAll=false; S.orderNotes=[]; S.corner="square"; $("corner").value="square";
+  S.edgeCm=null; S.alignX=null; S.alignY=null; S.fill=false; S.stackReq=false; S.removeWord=null; S.logoCm=null; S.bigger=1; S.textYarn=null; S.logoWord=null; S.colourMap=[]; S.innerPanel=null; S.bgLocked=false; S.bgSrc=null; S.bgOrder=null; S.photoReq=false; S.photoUser=false; S.logoSet=[]; S.logoYarn="auto"; S.photo=false; S.keepAll=false; S.orderNotes=[]; S.corner="square"; $("corner").value="square";
   S.minDetail=3; $("minDetail").value=3; const ph0=$("photoMode"); if(ph0) ph0.checked=false;
   const id=(txt.match(/Design Number\s*:?\s*(\d{4,})/i)||txt.match(/Design Number[\s\S]{0,60}?\b(\d{6,8})\b/i)||[])[1]; if(id){ S.id=id; $("designId").value=id; done.push("design "+id); } else missed.push("design ID");
   const prod=(txt.match(/^[ \t]*\d+\s*-\s*(.*(?:impression|colou?r\s*star|promo|scrape).*)$/im)||[])[1]||"";
@@ -1933,7 +1973,7 @@ function fillFromOrder(txt){
     if(set.length===1){ S.logoYarn=set[0]; S.logoSet=[]; } else if(set.length>1){ S.logoSet=set; S.logoYarn="set"; }
     notes.push("logo "+set.join(" + ")+" (from instructions)"); }
   if(SP.edgeCm) S.edgeCm=SP.edgeCm;
-  S.alignX=SP.alignX; S.alignY=SP.alignY; S.fill=SP.fill; S.stackReq=!!SP.stack; S.removeWord=SP.removeWord||null; S.logoCm=SP.logoCm||null; S.bigger=SP.bigger||1; S.logoWord=SP.logoWord; S.colourMap=SP.colourMap; if(SP.logoWord){ S.orderLogo=true; notes.push("logo "+SP.logoWord); } if(SP.fill) notes.push("logo fills the mat"); if(SP.logo.length) S.orderLogo=true; if(SP.alignX||SP.alignY) notes.push("logo "+[SP.alignY,SP.alignX].filter(Boolean).join(" "));
+  S.alignX=SP.alignX; S.alignY=SP.alignY; S.fill=SP.fill; S.stackReq=!!SP.stack; S.removeWord=SP.removeWord||null; S.logoCm=SP.logoCm||null; S.bigger=SP.bigger||1; S.textYarn=SP.textYarn? SP.textYarn.label : null; S.logoWord=SP.logoWord; S.colourMap=SP.colourMap; if(SP.logoWord){ S.orderLogo=true; notes.push("logo "+SP.logoWord); } if(SP.fill) notes.push("logo fills the mat"); if(SP.logo.length) S.orderLogo=true; if(SP.alignX||SP.alignY) notes.push("logo "+[SP.alignY,SP.alignX].filter(Boolean).join(" "));
   if(SP.shape){ S.corner=SP.shape; $("corner").value=SP.shape; notes.push(SP.shape+" mat"); }
   if(SP.photo){ S.photoReq=true; notes.push("photo-realistic artwork requested"); }
   if(SP.keepAll){ S.keepAll=true; S.minDetail=1; $("minDetail").value=1; notes.push("keep all small details"); }
