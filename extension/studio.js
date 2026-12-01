@@ -531,7 +531,10 @@ function analyze(){
   // enclosed by the ink, big and holding few pieces of ink, become that colour; letter counters and the disc inside a
   // ring of lettering (many pieces inside) stay mat.
   S.figureFills=0;
-  if(bgC>=0 && !S.cleanup && S.orderLogo){ const pl=pal(), ys=(S.logoYarn==="set"?S.logoSet:[S.logoYarn]).map(l=>yarnBy(pl,l)).filter(Boolean), pageY=ys.length>=2? ys.find(y=>de2000(y.lab,cents[bgC].lab)<10) : null; // with one order colour, a page-like yarn is just the logo colour (Beauty Hair Luxury: 400 Cloud Grey)
+  // Also a cartoon on white paper for a coloured mat with no order colours (Gatu fame ceo? 5179385: the granny's white hair and
+  // apron outlined in black on a grey mat): big, irregular white areas inside the drawing stay white, as the designer did.
+  const cartoon= bgC>=0 && !S.cleanup && !S.orderLogo && S.bgOrder && cents[bgC].lab[0]>85 && chromaOf(cents[bgC].lab)<8 && (()=>{ const m=yarnBy(pal(),S.bgOrder); return m && de2000(m.lab,cents[bgC].lab)>15; })() && (()=>{ let tot=0,n=0; for(let k=0;k<cents.length;k++) if(k!==bgC&&k!==panelC) tot+=cnt[k]; for(let k=0;k<cents.length;k++) if(k!==bgC&&k!==panelC&&cnt[k]>=0.005*tot) n++; return n>=5; })(); /* an illustration in many colours, not a two-or-three colour logo (Do Laundry's O stays mat) */
+  if(bgC>=0 && !S.cleanup && (S.orderLogo || cartoon)){ const pl=pal(), ys=(S.logoYarn==="set"?S.logoSet:[S.logoYarn]).map(l=>yarnBy(pl,l)).filter(Boolean), pageY= cartoon? nearestYarn(pl,cents[bgC].lab).yarn : ys.length>=2? ys.find(y=>de2000(y.lab,cents[bgC].lab)<10) : null; // with one order colour, a page-like yarn is just the logo colour (Beauty Hair Luxury: 400 Cloud Grey)
     if(pageY && !cents.some((c,k)=>k!==bgC&&k!==panelC&&cnt[k]&&de2000(c.lab,pageY.lab)<10)){
       const pc=components(w,h,i=>idx[i]===bgC,()=>true), edgeC=new Uint8Array(pc.n+1);
       for(let x=0;x<w;x++){ edgeC[pc.lab[x]]=1; edgeC[pc.lab[(h-1)*w+x]]=1; } for(let y=0;y<h;y++){ edgeC[pc.lab[y*w]]=1; edgeC[pc.lab[y*w+w-1]]=1; }
@@ -541,7 +544,14 @@ function analyze(){
         while(st.length){ const j=st.pop(), x=j%W, y=(j-x)/W; for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){ const xx=x+dx,yy=y+dy; if(xx<0||yy<0||xx>=W||yy>=H) continue; const r=yy*W+xx; if(seen[r]) continue; if(pc.lab[(y0+yy)*w+x0+xx]===q) continue; seen[r]=1; st.push(r); } }
         const hole=new Uint8Array(W*H); for(let y=0;y<H;y++) for(let x=0;x<W;x++){ const r=y*W+x; if(!seen[r] && pc.lab[(y0+y)*w+x0+x]!==q) hole[r]=1; }
         let holes=0; { const hs=new Uint8Array(W*H); for(let r=0;r<W*H;r++){ if(!hole[r]||hs[r]) continue; holes++; const st2=[r]; hs[r]=1; while(st2.length){ const j=st2.pop(), x=j%W; for(const k of [x>0?j-1:-1,x<W-1?j+1:-1,j-W,j+W]){ if(k<0||k>=W*H||!hole[k]||hs[k]) continue; hs[k]=1; st2.push(k); } } } }
-        if(holes<=20) fillQ.push(q); }
+        if(holes>20) continue;
+        if(cartoon){ // irregular (hair, apron, a sheep's fleece), not a round disc or a box inside a ring
+          const L=[],R=[]; for(let y=pc.y0[q];y<=pc.y1[q];y++){ let a=-1,b=-1; for(let x=pc.x0[q];x<=pc.x1[q];x++) if(pc.lab[y*w+x]===q){ if(a<0)a=x; b=x; } if(a>=0){ L.push([a,y]); R.push([b+1,y]); } }
+          const pts=L.concat(R.reverse()), cr=(o,a,b)=>(a[0]-o[0])*(b[1]-o[1])-(a[1]-o[1])*(b[0]-o[0]); pts.sort((a,b)=>a[0]-b[0]||a[1]-b[1]); const lo=[],up=[];
+          for(const p of pts){ while(lo.length>=2&&cr(lo[lo.length-2],lo[lo.length-1],p)<=0) lo.pop(); lo.push(p); } for(let i=pts.length-1;i>=0;i--){ const p=pts[i]; while(up.length>=2&&cr(up[up.length-2],up[up.length-1],p)<=0) up.pop(); up.push(p); }
+          const hull=lo.slice(0,-1).concat(up.slice(0,-1)); let A=0; for(let i=0;i<hull.length;i++){ const a=hull[i], b=hull[(i+1)%hull.length]; A+=a[0]*b[1]-b[0]*a[1]; } A=Math.abs(A)/2;
+          if(!(A>0) || pc.size[q]/A>=0.88) continue; }
+        fillQ.push(q); }
       if(fillQ.length){ const nk=cents.length, set=new Set(fillQ); cents.push({lab:pageY.lab.slice()}); cnt=Float64Array.from([...cnt,0]);
         for(let i=0;i<N;i++) if(idx[i]===bgC && set.has(pc.lab[i])){ idx[i]=nk; cnt[nk]++; cnt[bgC]--; } S.figureFills=fillQ.length; } } }
   // "Remove the text INVESTMENTS": find lines of letters (shapes side by side of similar height) and take out the one whose
