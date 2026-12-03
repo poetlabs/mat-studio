@@ -114,7 +114,9 @@ function applyLogoYarn0(){ const p=pal();
       // Amaranta 5169639 on a C29 Navy mat, which went C27 Mid Blue and turned the pink flower blue): it is the mat
       if(mat){ const d2=de2000(c.lab,mat.lab); if(d2<15 && d2<0.5*bd && logoTouch(c)>=0.5){ c.yarn=mat.label; c.de=d2; c.hole=true; continue; } } // shading clings to other colours; dark lettering of its own (Koronidis 5166599) touches the page
       c.yarn=b.label; c.de=bd; } return; }
-  if(S.logoYarn==="auto" && S.textYarn){ const ty=yarnBy(p,S.textYarn); if(ty) for(const c of S.clusters) if(!c.bg && chromaOf(c.lab)<12){ c.yarn=ty.label; c.de=de2000(c.lab,ty.lab); } }
+  if(S.logoYarn==="auto" && S.textYarn){ const ty=yarnBy(p,S.textYarn); if(ty){ const ink=S.clusters.filter(c=>!c.bg), neu=ink.filter(c=>chromaOf(c.lab)<12);
+      /* one-colour artwork that is all lettering (Paradiso 5185868: pale blue script on a photo, "écriture blanche") takes the colour too */
+      for(const c of (neu.length? neu : ink.length===1? ink : [])){ c.yarn=ty.label; c.de=de2000(c.lab,ty.lab); } } }
   if(S.logoYarn==="auto"){ // near-black lettering is black yarn (designers use black, not charcoal or anthracite: Gransier, Dreelside)
     const blk=extremeYarn(p,true); if(blk && !S.textYarn) for(const c of S.clusters) if(!c.bg && c.lab[0]<16 && chromaOf(c.lab)<8){ c.yarn=blk.label; c.de=de2000(c.lab,blk.lab); }
     return; }
@@ -489,12 +491,25 @@ function analyze(){
       cnt[k]=0; S.specksDropped++; }
     // One ink in two shades: thin lines blend with the page and come out darker than the lettering, an exact mix of the ink
     // and the page in every channel (Martonellas 5167114: gold lines 0.6 × the gold text on black). The designer uses one yarn.
-    if(bgC>=0){ const rgb=l=>{ const x=labHex(l); return [1,3,5].map(o=>parseInt(x.slice(o,o+2),16)); }, B=rgb(cents[bgC].lab);
+    /* On a transparent page the soft edge of a shape darkens towards black (MPA 5185919: a thin dark-brown rim, 0.4 x the gold,
+       round gold bars; it made a second yarn, "blends into multiple colours"). There the rim may be darker, but must stay a sliver. */
+    const trPage= bgC<0 && edge[cents.length]>=0.5*edgeN, logoSum=cnt.reduce((s,v,k)=>s+(isLogo(k)?v:0),0);
+    if(bgC>=0 || trPage){ const rgb=l=>{ const x=labHex(l); return [1,3,5].map(o=>parseInt(x.slice(o,o+2),16)); }, B= bgC>=0? rgb(cents[bgC].lab) : [0,0,0];
       for(let a=0;a<cents.length;a++) for(let b=0;b<cents.length;b++){ if(a===b||!isLogo(a)||!isLogo(b)||!cnt[a]||!cnt[b]) continue;
         const A=rgb(cents[a].lab), F=rgb(cents[b].lab); if(chromaOf(cents[b].lab)<15) continue; const ks=[];
+        if(trPage && cnt[a]>=0.05*logoSum) continue;
         for(let c=0;c<3;c++){ const dF=F[c]-B[c]; if(Math.abs(dF)>=40) ks.push((A[c]-B[c])/dF); else if(Math.abs(A[c]-B[c])>25) ks.push(-1); }
-        if(ks.length<2 || Math.min(...ks)<0.45 || Math.max(...ks)>0.92 || Math.max(...ks)-Math.min(...ks)>0.08) continue;
+        if(ks.length<2 || Math.min(...ks)<(trPage?0.3:0.45) || Math.max(...ks)>0.92 || Math.max(...ks)-Math.min(...ks)>0.08) continue;
         const [keep,go]= cnt[a]>=cnt[b]? [a,b] : [b,a]; for(let i=0;i<N;i++) if(idx[i]===go) idx[i]=keep; cnt[keep]+=cnt[go]; cnt[go]=0; S.shadeMerged=labHex(cents[go].lab)+" → "+labHex(cents[keep].lab); } } }
+    /* A tiny picture blown up many times (Everist 5185969: 188 px wide, x10): half the purple lettering and the thin triangle
+       lines are soft edge pixels, a greyish purple between the ink and the page, and became a second, dark yarn that vanished
+       on the black mat. A colour lying on the line from the page to an ink, nearer the ink, is that ink. */
+    if(!S.cleanup && !S.keepAll && bgC>=0 && (S.upscale||1)>=4){ const P=cents[bgC].lab, isLg=v=>v!==TR&&v!==bgC&&v!==panelC;
+      for(let a=0;a<cents.length;a++){ if(!isLg(a)||!cnt[a]) continue; let best=-1, bd=1e9;
+        for(let b=0;b<cents.length;b++){ if(b===a||!isLg(b)||!cnt[b]||cnt[b]<cnt[a]*0.5) continue; const F=cents[b].lab, A=cents[a].lab, v=[F[0]-P[0],F[1]-P[1],F[2]-P[2]], L2=v[0]**2+v[1]**2+v[2]**2; if(L2<400) continue;
+          const t=((A[0]-P[0])*v[0]+(A[1]-P[1])*v[1]+(A[2]-P[2])*v[2])/L2, q=[P[0]+t*v[0]-A[0],P[1]+t*v[1]-A[1],P[2]+t*v[2]-A[2]], perp=Math.sqrt(q[0]**2+q[1]**2+q[2]**2)/Math.sqrt(L2);
+          if(t>=0.5 && t<=1.05 && perp<0.3 && chromaOf(F)>=15 && perp<bd){ bd=perp; best=b; } }
+        if(best>=0){ for(let i=0;i<N;i++) if(idx[i]===a) idx[i]=best; cnt[best]+=cnt[a]; cnt[a]=0; S.shadeMerged=(S.shadeMerged?S.shadeMerged+"; ":"")+labHex(cents[a].lab)+" → "+labHex(cents[best].lab)+" (soft edge)"; } } }
   // A photo backdrop in shades of the page colour (Harvesters Leeds 5176760: a lighter blue sky and figure behind the lettering on
   // a dark blue picture): a colour of the page's hue that runs into the picture edge is backdrop, not logo. The mat is one solid colour.
   S.backdropDropped=0;
@@ -576,8 +591,17 @@ function analyze(){
       let px=0; for(let i=0;i<N;i++) if(isL(i) && kill.has(cc.lab[i])) px++;
       if(px<0.6*logoPx){ const pad=Math.round(0.3*(L.y1-L.y0+1)), X0=Math.max(0,L.x0-pad), X1=Math.min(w-1,L.x1+pad), Y0=Math.max(0,L.y0-pad), Y1=Math.min(h-1,L.y1+pad);
         // the line's own pieces, and any crumbs of it inside its box (edge pixels of the letters left as specks: Winterplateau 5175945)
-        for(let i=0;i<N;i++){ if(!isL(i)) continue; const x=i%w, y=(i-x)/w, inBox=x>=X0&&x<=X1&&y>=Y0&&y<=Y1; if(!kill.has(cc.lab[i]) && !(inBox && cc.size[cc.lab[i]]<20)) continue; const v=idx[i]; idx[i]=DROP; cnt[v]--; if(DROP!==TR) cnt[DROP]++; else trN++; }
-        S.wordRemoved=S.removeWord+" ("+L.qs.length+" letters)"; } } }
+        const mv={};
+        for(let i=0;i<N;i++){ if(!isL(i)) continue; const x=i%w, y=(i-x)/w, inBox=x>=X0&&x<=X1&&y>=Y0&&y<=Y1; if(!kill.has(cc.lab[i]) && !(inBox && cc.size[cc.lab[i]]<20)) continue; const v=idx[i]; mv[v]=(mv[v]||0)+1; idx[i]=DROP; cnt[v]--; if(DROP!==TR) cnt[DROP]++; else trN++; }
+        S.wordRemoved=S.removeWord+" ("+L.qs.length+" letters)";
+        /* "INSTEAD OF "BIBBIENA" PUT "CORTONA"" (Bricook 5185983): the new word is set in a bold sans in the old line's place,
+           same letter height, same colour, same centre. The designer retyped it; the font is the nearest we have. */
+        if(S.replaceWith){ const col=+Object.entries(mv).sort((a,b)=>b[1]-a[1])[0][0], capH=L.y1-L.y0+1, cv=document.createElement("canvas"); cv.width=w; cv.height=h; const g=cv.getContext("2d");
+          const up=/^[^a-z]*$/.test(S.replaceWith), FF='bold 100px "Arial Black", Arial, Helvetica, sans-serif'; g.font=FF; const mH=g.measureText(up?"H":"x").actualBoundingBoxAscent||72, fs=100*capH/mH;
+          g.font=FF.replace("100px",fs.toFixed(1)+"px"); const tw=g.measureText(S.replaceWith).width, oldW=L.x1-L.x0+1, sx=Math.min(1,1.25*oldW/tw), cx=(L.x0+L.x1)/2;
+          g.save(); g.translate(cx,L.y1+1); g.scale(sx,1); g.textAlign="center"; g.textBaseline="alphabetic"; g.fillStyle="#000"; g.fillText(S.replaceWith,0,0); g.restore();
+          const td=g.getImageData(0,0,w,h).data; let put=0; for(let i=0;i<N;i++) if(td[i*4+3]>=128){ const v=idx[i]; if(v===col) continue; if(v===TR) trN--; else cnt[v]--; idx[i]=col; cnt[col]++; put++; }
+          if(put) S.wordRemoved+=", \u201c"+S.replaceWith+"\u201d set in its place"; } } } }
   if(cents.some((c,k)=>!cnt[k] && k!==bgC && k!==panelC)){ // emptied colours leave the list (no empty layers)
     const map=new Int32Array(cents.length).fill(-1), nc=[], nn=[]; cents.forEach((c,k)=>{ if(cnt[k]||k===bgC||k===panelC){ map[k]=nc.length; nc.push(c); nn.push(cnt[k]); } });
     for(let i=0;i<N;i++){ const v=idx[i]; if(v!==TR) idx[i]=map[v]; } bgC= bgC>=0? map[bgC] : -1; panelC= panelC>=0? map[panelC] : -1; cents=nc; cnt=Float64Array.from(nn); }
@@ -874,6 +898,13 @@ function strokeParts(m,w,h){ // solid, stroke-sized shapes away from the picture
   for(let k=1;k<=c.n;k++){ const sz=c.size[k]; if(sz<0.0008*N||sz>0.08*N) continue;
     if(c.x0[k]<mg||c.y0[k]<mg||c.x1[k]>=w-mg||c.y1[k]>=h-mg) continue;
     if((c.x1[k]-c.x0[k]+1)*(c.y1[k]-c.y0[k]+1)>0.3*N) continue; keep.push(k); }
+  /* small letters in a row (Paradiso 5185868 "DEPUIS 1991": each letter under the size floor) stay with their row: 4+ shapes of
+     like height side by side. Lone crumbs of texture do not line up like that. */
+  { const sm=[]; for(let k=1;k<=c.n;k++){ const sz=c.size[k], hh=c.y1[k]-c.y0[k]+1, ww=c.x1[k]-c.x0[k]+1; if(sz<0.00012*N||sz>=0.0008*N||hh<12||ww>2*hh) continue;
+      if(c.x0[k]<mg||c.y0[k]<mg||c.x1[k]>=w-mg||c.y1[k]>=h-mg) continue; sm.push({k,x0:c.x0[k],x1:c.x1[k],h:hh,cy:(c.y0[k]+c.y1[k])/2}); }
+    sm.sort((a,b)=>a.x0-b.x0); const rows=[];
+    for(const o of sm){ let R=rows.find(r=>Math.abs(r.cy-o.cy)<0.3*r.h && o.h<1.5*r.h && o.h>0.6*r.h && o.x0-r.x1<1.2*r.h); if(!R){ R={cy:o.cy,h:o.h,x1:o.x1,ks:[]}; rows.push(R); } R.ks.push(o.k); R.x1=Math.max(R.x1,o.x1); }
+    for(const R of rows) if(R.ks.length>=4) keep.push(...R.ks); }
   return {c,keep};
 }
 function chamfer(m,w,h){ const d=new Float32Array(m.length), INF=1e9;
@@ -905,7 +936,15 @@ function cleanupStrokes(canvas,w,h,idx,cents){
   // drop thin stray lines (door edges, floor joints): keep shapes about as thick as the lettering
   const dt=chamfer(kept,w,h), thick=new Float32Array(c.n+1); for(let i=0;i<N;i++){ const q=c.lab[i]; if(kept[i]&&dt[i]>thick[q]) thick[q]=dt[i]; }
   const top=[...keep].sort((a,b)=>c.size[b]-c.size[a]).slice(0,5).map(q=>thick[q]).sort((a,b)=>a-b), ref=top[top.length>>1];
-  const good=new Set(keep.filter(q=>thick[q]>=0.45*ref)); let logo=new Uint8Array(N); for(let i=0;i<N;i++) logo[i]=good.has(c.lab[i])?1:0;
+  const good=new Set(keep.filter(q=>thick[q]>=0.45*ref));
+  /* small lettering is thinner than the big script but sits in a row of similar shapes (Paradiso 5185868: "DEPUIS 1991"
+     under the brush script was dropped as stray lines). Shapes of 4+ in a row, of like height, stay; a door edge is one long line. */
+  { const thin=keep.filter(q=>!good.has(q) && thick[q]>=0.15*ref && c.size[q]>=30).map(q=>({q,x0:c.x0[q],x1:c.x1[q],h:c.y1[q]-c.y0[q]+1,cy:(c.y0[q]+c.y1[q])/2,w:c.x1[q]-c.x0[q]+1})).filter(o=>o.w<3*o.h).sort((a,b)=>a.x0-b.x0), rows=[];
+    for(const o of thin){ let R=rows.find(r=>Math.abs(r.cy-o.cy)<0.3*r.h && o.h<1.5*r.h && o.h>0.6*r.h && o.x0-r.x1<1.5*r.h); if(!R){ R={cy:o.cy,h:o.h,x1:o.x1,qs:[]}; rows.push(R); } R.qs.push(o.q); R.x1=Math.max(R.x1,o.x1); }
+    for(const R of rows) if(R.qs.length>=4){ let x0=1e9,y0=1e9,y1=-1; for(const q of R.qs){ good.add(q); x0=Math.min(x0,c.x0[q]); y0=Math.min(y0,c.y0[q]); y1=Math.max(y1,c.y1[q]); }
+      const hh=y1-y0+1, X0=x0-1.5*hh, X1=R.x1+1.5*hh; /* the rest of that row: narrow letters (I, l, 1) and small ones under the size floor */
+      for(let q=1;q<=c.n;q++){ if(good.has(q) || c.size[q]<0.00003*N) continue; if(c.y0[q]>=y0-0.25*hh && c.y1[q]<=y1+0.25*hh && c.x0[q]>=X0 && c.x1[q]<=X1 && c.y1[q]-c.y0[q]+1>=0.5*hh) good.add(q); } } }
+  let logo=new Uint8Array(N); for(let i=0;i<N;i++) logo[i]=good.has(c.lab[i])?1:0;
   // fill speckle holes, keep real counters (the inside of an "o")
   const holes=components(w,h,i=>!logo[i],()=>true);
   for(let k=1;k<=holes.n;k++){ if(holes.size[k]<0.0004*N && holes.x0[k]>0 && holes.y0[k]>0 && holes.x1[k]<w-1 && holes.y1[k]<h-1) holes.size[k]=-1; }
@@ -1039,7 +1078,9 @@ function modeFilter(idx,w,h,K){
     for(const q of nb) cnt[src[q]]=0; }
 }
 function computeBBox(){
-  const {w,h}=S.work, idx=S.idx; const isBg=v=>v===255 || (S.clusters[v]&&S.clusters[v].bg);
+  /* a colour that comes out as the mat's own yarn is invisible: it does not size the logo (Frameworks 5185882: the dark card
+     around the logo became the mat colour, but still counted, so the logo was placed at a third of the mat) */
+  const {w,h}=S.work, idx=S.idx; const isBg=v=>v===255 || (S.clusters[v]&&(S.clusters[v].bg || (S.clusters[v].yarn===S.bg && !S.photo)));
   let x0=w,y0=h,x1=-1,y1=-1;
   for(let y=0;y<h;y++) for(let x=0;x<w;x++){ if(!isBg(idx[y*w+x])){ if(x<x0)x0=x; if(x>x1)x1=x; if(y<y0)y0=y; if(y>y1)y1=y; } }
   S.bbox = x1<0? {x:0,y:0,w:w,h:h} : {x:x0,y:y0,w:x1-x0+1,h:y1-y0+1};
@@ -1228,6 +1269,7 @@ function layout(){
   const matW=S.w*10, matH=S.h*10, bw=S.border!=="none"? S.borderW*10 : 0, edge=S.edgeCm? S.edgeCm*10 : null;
   let margin= edge!=null && !S.innerPanel ? edge : Math.min(matW,matH)*(S.fill||S.frameLogo?0.03:0.07), panel=null, off=bw;
   if(S.innerPanel && !S.plain){ const e=edge!=null? edge : Math.min(matW,matH)*0.1; panel={x:bw+e,y:bw+e,w:matW-2*(bw+e),h:matH-2*(bw+e),yarn:S.innerPanel}; off=bw+e; margin=Math.min(panel.w,panel.h)*0.12; }
+  let frame=null; if(S.frameLine && !S.innerPanel){ const fi=Math.min(50,Math.min(matW,matH)*0.06), fw=Math.max(8,Math.min(matW,matH)*0.01); frame={x:bw+fi,y:bw+fi,w:matW-2*(bw+fi),h:matH-2*(bw+fi),t:fw}; off=bw+fi+fw; margin=Math.min(frame.w,frame.h)*0.08; }
   const bb=S.bbox||{x:0,y:0,w:1,h:1}, a=bb.w/bb.h;
   let aw=matW-2*(off+margin), ah=matH-2*(off+margin), ccy=matH/2;
   if(S.corner==="oval"||S.corner==="circle"){ // largest box of the logo's proportions inside the ellipse
@@ -1244,7 +1286,7 @@ function layout(){
     if(S.alignX==="left") cx=m0+lw/2+S.dx/100*matW; else if(S.alignX==="right") cx=matW-m0-lw/2+S.dx/100*matW;
     if(S.alignY==="top") cy=m0+lh/2+S.dy/100*matH; else if(S.alignY==="bottom") cy=matH-m0-lh/2+S.dy/100*matH; }
   if(S.photo && S.photoFit==="bleed" && S.srcCanvas && !S.plain){ k=Math.max((matW-2*bw)/bb.w,(matH-2*bw)/bb.h); cx=matW/2; cy=matH/2; }
-  return {matW,matH,bw,k,panel,tx:cx-(bb.x+bb.w/2)*k,ty:cy-(bb.y+bb.h/2)*k,logoW:bb.w*k,logoH:bb.h*k,
+  return {matW,matH,bw,k,panel,frame,tx:cx-(bb.x+bb.w/2)*k,ty:cy-(bb.y+bb.h/2)*k,logoW:bb.w*k,logoH:bb.h*k,
     radius:S.corner==="rounded"? Math.min(matW,matH)*0.06 : 0};
 }
 
@@ -1289,6 +1331,7 @@ function drawMat(ctx, px, ox, oy, mode){ // px = canvas pixels per mm
   ctx.fillStyle=bd?bd.hex:bg.hex; ctx.fillRect(0,0,L.matW,L.matH);
   if(bd){ ctx.fillStyle=bg.hex; tracePath(ctx,inner); ctx.fill(); }
   if(L.panel){ const py=yarnBy(p,L.panel.yarn); if(py){ ctx.fillStyle=py.hex; ctx.fillRect(L.panel.x,L.panel.y,L.panel.w,L.panel.h); } }
+  { const fy=frameYarn(p); if(L.frame && fy && !S.plain){ const f=L.frame; ctx.fillStyle=fy.hex; ctx.beginPath(); ctx.rect(f.x,f.y,f.w,f.h); ctx.rect(f.x+f.t,f.y+f.t,f.w-2*f.t,f.h-2*f.t); ctx.fill("evenodd"); } }
   // logo
   ctx.save(); ctx.transform(L.k,0,0,L.k,L.tx,L.ty);
   if(mode==="mockup" && st.tex==="impression" && !S.plain){
@@ -1395,6 +1438,7 @@ function buildSVG(){
   s+=`<svg xmlns="http://www.w3.org/2000/svg" width="${num(L.matW*FILE_SCALE)}mm" height="${num(L.matH*FILE_SCALE)}mm" viewBox="0 0 ${L.matW} ${L.matH}">\n<title>${S.id}</title>\n`;
   s+=`<g id="Mat">`+(bd? shp(0,bd.hex,"Border_"+safeId(bd.label)) + shp(L.bw,bg.hex,"Background_"+safeId(bg.label)) : shp(0,bg.hex,"Background_"+safeId(bg.label)))+`</g>\n`;
   if(L.panel){ const py=yarnBy(p,L.panel.yarn); if(py) s+=`<rect id="Panel_${safeId(py.label)}" x="${num(L.panel.x)}" y="${num(L.panel.y)}" width="${num(L.panel.w)}" height="${num(L.panel.h)}" fill="${py.hex}"/>\n`; }
+  { const fy=frameYarn(p), F=L.frame; if(F && fy && !S.plain) s+=`<path id="Frame_${safeId(fy.label)}" fill-rule="evenodd" fill="${fy.hex}" d="M${num(F.x)} ${num(F.y)}h${num(F.w)}v${num(F.h)}h${num(-F.w)}z M${num(F.x+F.t)} ${num(F.y+F.t)}h${num(F.w-2*F.t)}v${num(F.h-2*F.t)}h${num(-(F.w-2*F.t))}z"/>\n`; }
   if(S.plain) return s+`</svg>\n`;
   s+=`<g id="Logo" transform="matrix(${L.k} 0 0 ${L.k} ${L.tx} ${L.ty})">\n`;
   if(S.photo && photoSource()){ const j=photoJPEG(3000,0.92); s+=`<image id="Photo" x="${S.bbox.x}" y="${S.bbox.y}" width="${S.bbox.w}" height="${S.bbox.h}" preserveAspectRatio="none" href="data:image/jpeg;base64,${j.b64}"/>\n`; }
@@ -1408,6 +1452,8 @@ const safeId=t=>t.replace(/[^A-Za-z0-9]+/g,"_");
 function pdfText(t){ return "("+[...t].map(ch=>{ const c=ch.charCodeAt(0); return c<32||c>126? "\\"+(c&255).toString(8).padStart(3,"0") : "()\\".includes(ch)? "\\"+ch : ch; }).join("")+")"; }
 const SRGB_ICC="AAACTGxjbXMEQAAAbW50clJHQiBYWVogB+oACgAcAA8AJgAPYWNzcEFQUEwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPbWAAEAAAAA0y1sY21zAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAALZGVzYwAAAQgAAAA2Y3BydAAAAUAAAABMd3RwdAAAAYwAAAAUY2hhZAAAAaAAAAAsclhZWgAAAcwAAAAUYlhZWgAAAeAAAAAUZ1hZWgAAAfQAAAAUclRSQwAAAggAAAAgZ1RSQwAAAggAAAAgYlRSQwAAAggAAAAgY2hybQAAAigAAAAkbWx1YwAAAAAAAAABAAAADGVuVVMAAAAaAAAAHABzAFIARwBCACAAYgB1AGkAbAB0AC0AaQBuAABtbHVjAAAAAAAAAAEAAAAMZW5VUwAAADAAAAAcAE4AbwAgAGMAbwBwAHkAcgBpAGcAaAB0ACwAIAB1AHMAZQAgAGYAcgBlAGUAbAB5WFlaIAAAAAAAAPbWAAEAAAAA0y1zZjMyAAAAAAABDEIAAAXe///zJQAAB5MAAP2Q///7of///aIAAAPcAADAblhZWiAAAAAAAABvoAAAOPUAAAOQWFlaIAAAAAAAACSfAAAPhAAAtsNYWVogAAAAAAAAYpcAALeHAAAY2XBhcmEAAAAAAAMAAAACZmYAAPKnAAANWQAAE9AAAApbY2hybQAAAAAAAwAAAACj1wAAVHsAAEzNAACZmgAAJmYAAA9c";
 function pdfName(t){ return "/"+[...t].map(ch=>{ const c=ch.charCodeAt(0); return (c>32&&c<127&&!"#()<>[]{}/%".includes(ch))? ch : "#"+(c&255).toString(16).padStart(2,"0"); }).join(""); }
+/* the frame line takes the logo's colour: the order's logo yarn, else the biggest logo layer */
+function frameYarn(p){ const y=S.logoYarn&&S.logoYarn!=="auto"&&S.logoYarn!=="set"? yarnBy(p,S.logoYarn) : null; if(y) return y; if(S.logoSet&&S.logoSet.length){ const z=yarnBy(p,S.logoSet[0]); if(z) return z; } let best=null,ba=-1; for(const ly of (S.layers||[])){ const a=ly.area||0; if(ly.yarn && a>ba){ ba=a; best=ly.yarn; } } return best; }
 function buildPDF(){
   const L=layout(), p=pal(), bg=yarnBy(p,S.bg), bd=S.border==="none"?null:yarnBy(p,S.border);
   const PT=72/25.4*FILE_SCALE, Wp=L.matW*PT, Hp=L.matH*PT;
@@ -1422,6 +1468,7 @@ function buildPDF(){
   if(bd){ c+=layer("Border "+bd.label)+rgb(bd)+pathOps(shapeOutline(L,0))+"f\nEMC\n"; c+=layer("Background "+bg.label)+rgb(bg)+pathOps(shapeOutline(L,L.bw))+"f\nEMC\n"; }
   else c+=layer("Background "+bg.label)+rgb(bg)+pathOps(shapeOutline(L,0))+"f\nEMC\n";
   if(L.panel){ const py=yarnBy(p,L.panel.yarn); if(py) c+=layer("Panel "+py.label)+rgb(py)+`${n6(L.panel.x)} ${n6(L.panel.y)} ${n6(L.panel.w)} ${n6(L.panel.h)} re f\nEMC\n`; }
+  { const fy=frameYarn(p); if(L.frame && fy && !S.plain){ const f=L.frame; c+=layer("Frame "+fy.label)+rgb(fy)+`${n6(f.x)} ${n6(f.y)} ${n6(f.w)} ${n6(f.h)} re ${n6(f.x+f.t)} ${n6(f.y+f.t)} ${n6(f.w-2*f.t)} ${n6(f.h-2*f.t)} re f*\nEMC\n`; } }
   c+=`q ${n6(L.k)} 0 0 ${n6(L.k)} ${n6(L.tx)} ${n6(L.ty)} cm\n`;
   let img=null; if(!S.plain && S.photo && photoSource()){ img=photoJPEG(3000,0.92); c+=layer("Photo")+`q ${num(S.bbox.w)} 0 0 ${num(-S.bbox.h)} ${num(S.bbox.x)} ${num(S.bbox.y+S.bbox.h)} cm /Im0 Do Q\nEMC\n`; }
   const shadings=[];
@@ -1473,6 +1520,7 @@ function buildWMF(){
   if(bd){ fillPolys(bd.rgb,[dedupe(flattenContour(shapeOutline(L,0),M,2.5))]); fillPolys(bg.rgb,[dedupe(flattenContour(shapeOutline(L,L.bw),M,2.5))]); }
   else fillPolys(bg.rgb,[dedupe(flattenContour(shapeOutline(L,0),M,2.5))]);
   if(L.panel){ const py=yarnBy(p,L.panel.yarn), P=L.panel; if(py) fillPolys(py.rgb,[dedupe([M(P.x,P.y),M(P.x+P.w,P.y),M(P.x+P.w,P.y+P.h),M(P.x,P.y+P.h)])]); }
+  { const fy=frameYarn(p), F=L.frame; if(F && fy && !S.plain){ const r=(x,y,w,h)=>dedupe([M(x,y),M(x+w,y),M(x+w,y+h),M(x,y+h)]); fillPolys(fy.rgb,[r(F.x,F.y,F.w,F.h), r(F.x+F.t,F.y+F.t,F.w-2*F.t,F.h-2*F.t)]); } }
   const T=(x,y)=>[(L.tx+x*L.k)*U,(L.ty+y*L.k)*U];
   if(!S.plain && S.photo && photoSource()){ // photo: embedded 24-bit bitmap (META_STRETCHDIB)
     const j=photoJPEG(1600,0.92), cx=j.canvas.getContext("2d"), d=cx.getImageData(0,0,j.w,j.h).data, row=(j.w*3+3)&~3, bytes=new Uint8Array(40+row*j.h), bv=new DataView(bytes.buffer);
@@ -1622,7 +1670,7 @@ async function artScore(blob){
   try{ const bm=await createImageBitmap(blob), w=bm.width, h=bm.height, sc=Math.min(1,256/Math.max(w,h)), cw=Math.max(1,Math.round(w*sc)), ch=Math.max(1,Math.round(h*sc));
     const c=document.createElement("canvas"); c.width=cw; c.height=ch; const g=c.getContext("2d"); g.drawImage(bm,0,0,cw,ch); const d=g.getImageData(0,0,cw,ch).data;
     const hist=new Map(); let n=0; for(let i=0;i<d.length;i+=4){ if(d[i+3]<128) continue; n++; const k=(d[i]>>4)<<8|(d[i+1]>>4)<<4|(d[i+2]>>4); hist.set(k,(hist.get(k)||0)+1); }
-    const top=[...hist.values()].sort((a,b)=>b-a).slice(0,6).reduce((a,b)=>a+b,0), flat=n? top/n : 0;
+    const top=[...hist.values()].sort((a,b)=>b-a).slice(0,6).reduce((a,b)=>a+b,0); let flat=n? top/n : 0;
     const blank= hist.size<2 ? 1 : 0;
     // The resolution that counts is the logo's, not the file's: the portal's mat mock-ups ("KAVAZ 90x90.png",
     // noeffects-artwork) are bigger files with the logo shrunk inside a frame and a mat. Peel off up to two
@@ -1634,11 +1682,18 @@ async function artScore(blob){
     for(let lvl=0;lvl<(transparent?0:2);lvl++){ const eh=new Map(); let en=0;
       const addE=(x,y)=>{ const i=(y*cw+x)*4; if(d[i+3]<128) return; const k=key(i); eh.set(k,(eh.get(k)||0)+1); en++; };
       for(let x=bx0;x<=bx1;x++){ addE(x,by0); addE(x,by1); } for(let y=by0;y<=by1;y++){ addE(bx0,y); addE(bx1,y); }
-      if(!en) break; const [ek,ec]=[...eh.entries()].sort((a,b)=>b[1]-a[1])[0]; if(ec<0.6*en) break;
-      const near=i=>{ const k=key(i); return Math.abs((k>>8)-(ek>>8))<=1 && Math.abs(((k>>4)&15)-((ek>>4)&15))<=1 && Math.abs((k&15)-(ek&15))<=1; };
+      if(!en) break; const [ek]=[...eh.entries()].sort((a,b)=>b[1]-a[1])[0];
+      /* the second surround may be a photographed mat (Paradiso 5185868: noisy green around a photo of the sign): allow a wider spread there */
+      const tol= lvl===0? 1 : 2, nk=k=>Math.abs((k>>8)-(ek>>8))<=tol && Math.abs(((k>>4)&15)-((ek>>4)&15))<=tol && Math.abs((k&15)-(ek&15))<=tol;
+      let ec=0; for(const [k,v] of eh) if(nk(k)) ec+=v; if(ec<0.6*en) break;
+      const near=i=>nk(key(i));
       let x0=cw,y0=ch,x1=-1,y1=-1; for(let y=by0;y<=by1;y++) for(let x=bx0;x<=bx1;x++){ const i=(y*cw+x)*4; if(d[i+3]<128||near(i)) continue; if(x<x0)x0=x; if(x>x1)x1=x; if(y<y0)y0=y; if(y>y1)y1=y; }
       if(x1<x0) break; const inner=(x1-x0+1)*(y1-y0+1), outer=(bx1-bx0+1)*(by1-by0+1); bx0=x0; by0=y0; bx1=x1; by1=y1; if(inner>0.8*outer && lvl===0) continue; if(inner>0.8*outer) break; }
     const lw=(bx1-bx0+1)/cw*w, lh=(by1-by0+1)/ch*h, logoPx=Math.max(1,lw*lh);
+    /* clean or photo-like is judged on the logo part: a small mock-up with a big plain mat around a photo of the logo measured
+       "clean" and beat the 1920 px photo inside the PDF (Paradiso 5185868) */
+    if(bx1-bx0>8 && by1-by0>8 && (bx1-bx0+1)*(by1-by0+1)<0.85*cw*ch){ const ih=new Map(); let inn=0; for(let y=by0;y<=by1;y++) for(let x=bx0;x<=bx1;x++){ const i=(y*cw+x)*4; if(d[i+3]<128) continue; inn++; const k=key(i); ih.set(k,(ih.get(k)||0)+1); }
+      if(inn>64){ const fi=[...ih.values()].sort((a,b)=>b-a).slice(0,6).reduce((a,b)=>a+b,0)/inn; if(fi<flat) flat=fi; } }
     return {w,h,flat,logoW:Math.round(lw),logoH:Math.round(lh),score: (flat>=0.75?100:0) + 3*Math.log2(Math.min(logoPx,6e6)+1) + 8*flat - 200*blank}; } /* a clean logo file always beats a photo-like one; among clean files the most logo pixels wins (Azahara 5169106: thin cream text on transparent measures 0.78 flat, its mat mock-up 0.98) */
   catch(e){ return {w:0,h:0,flat:0,score:-1}; } }
 async function useOrder(o){
@@ -1646,7 +1701,10 @@ async function useOrder(o){
   renderOrder(o); $("orderText").value=o.text; fillFromOrder(o.text);
   if(!o.artwork.length){ toast("Order filled. No artwork attached: plain mat or add the logo by hand."); return; }
   // approval forms and proofs of an earlier mat are not the logo: use them only when nothing else is attached
-  const PROOF=/approv|proof|visual|mock-?up|quotation|invoice|\bform\b/i, arts=o.artwork.filter(x=>!PROOF.test(x.name)), pool=arts.length?arts:o.artwork;
+  /* a PDF named after another design number is that design's proof sheet (Enigma 5185870: "5147370.pdf", attached for its frame;
+     the studio traced the proof page and the logo went missing) */
+  const PROOF=/approv|proof|visual|mock-?up|quotation|invoice|\bform\b/i, otherDesign=x=>{ const m=x.name.match(/^(\d{6,8})\.pdf$/i); return !!m && m[1]!==String(o.number); };
+  const arts=o.artwork.filter(x=>!PROOF.test(x.name) && !otherDesign(x)); let pool=arts.length?arts:o.artwork;
   if(arts.length<o.artwork.length) toast("Skipped "+(o.artwork.length-arts.length)+" approval/proof file(s); use Load to pick one.");
   let a=pool[0]; for(const re of ART_PREF){ const m=pool.find(x=>re.test(x.name)); if(m){ a=m; break; } }
   let vec=pool.find(x=>/\.(pdf|ai|svg)$/i.test(x.name)); if(vec) a=vec;
@@ -1656,7 +1714,9 @@ async function useOrder(o){
   let pdfPic=null;
   if(vec && /\.pdf$/i.test(vec.name) && pool.length>1){ try{ busy("Checking "+vec.name+"…"); const r=await fetch("api/file?u="+encodeURIComponent(vec.url)); const b=await r.blob(); const lib=await getPdfjs();
       const doc=await lib.getDocument({data:new Uint8Array(await b.arrayBuffer()),isEvalSupported:false}).promise; const cv=await renderPdfPage(doc,1);
-      if(cv.imageOnly){ pdfPic={x:vec, b:await new Promise(res=>cv.toBlob(res,"image/png"))}; vec=null; } }catch(e){} busy(null); }
+      let proofPdf=false; try{ const tc=await (await doc.getPage(1)).getTextContent(); proofPdf=/customer signature|signature du client|design:\s*\d{6,}/i.test(tc.items.map(t=>t.str).join(" ")); }catch(e){}
+      if(proofPdf && pool.length>1){ const gone=vec; pool=pool.filter(x=>x!==gone); if(a===gone) a=pool[0]; vec=null; } /* a portal proof sheet of a mat, not the logo */
+      else if(cv.imageOnly){ pdfPic={x:vec, b:await new Promise(res=>cv.toBlob(res,"image/png"))}; vec=null; } }catch(e){} busy(null); }
   if(!vec && pool.length>1){ // several pictures: use the best one (clean logo files first, then the sharpest), like the designers pick the best file
     busy("Comparing "+pool.length+" artwork files…"); let best=null,bs=-1;
     for(const x of pool){ try{ let b; if(pdfPic && x===pdfPic.x) b=pdfPic.b; else { if(/\.(pdf|ai|svg)$/i.test(x.name)) continue; const r=await fetch("api/file?u="+encodeURIComponent(x.url)); if(!r.ok) continue; b=await r.blob(); }
@@ -1930,6 +1990,9 @@ function readSpecial(p,sp){
   // "the logo should be around 85cm wide" (5175810) / "logo ... 40 cm high": the logo's size on the mat
   { const m=t.match(/\b(?:logo|design|emblem|text|schriftzug|logotipo)\b[^.]{0,40}?(\d{2,3}(?:[.,]\d)?)\s*cm\s*(?:\(?\s*)?(wide|width|breit|breite|large|largeur|de large|ancho|de ancho|larg[ou]|high|height|tall|hoch|h[öo]he|haut|hauteur|alto|de alto)\b/) || t.match(/\b(wide|width|breite|largeur|ancho|high|height|h[öo]he|hauteur|alto)\b[^.]{0,12}?(?:of\s+)?(?:the\s+)?logo[^.]{0,12}?(\d{2,3}(?:[.,]\d)?)\s*cm/);
     if(m){ const a=/\d/.test(m[1])? [m[1],m[2]] : [m[2],m[1]], v=parseFloat(a[0].replace(",",".")); if(v>=10 && v<=400){ res.logoCm={v, dim:/high|height|tall|hoch|h[öo]he|haut|alto/.test(a[1])?"h":"w"}; res.notes.push("Logo "+v+" cm "+(res.logoCm.dim==="h"?"high":"wide")+" (from instructions)."); } } }
+  /* "Please add the frame from the attached Design:5147370" (Enigma 5185870): the designer drew a thin rectangle in the logo
+     colour about 5 cm in from the edge, 1 cm wide, logo inside it. */
+  if(/\b(add|with|include|put|draw|ajouter|avec|mit|con|aggiungere|a[ñn]adir)\b[^.!]{0,40}\b(frame|border line|outline|cadre|rahmen|marco|cornice)\b/i.test(sp) && !/\b(remove|without|no|sans|ohne|sin|senza)\s+(the\s+)?(frame|border|cadre|rahmen|marco)/i.test(sp)){ res.frameLine=true; res.notes.push("Frame line in the logo colour, 5 cm in from the edge (from instructions)."); }
   // "logo bigger 20%" (5175711)
   { const m=t.match(/\b(?:bigger|larger|gr[öo]sser|größer|plus grand|m[áa]s grande|maior|pi[uù] grande|groter)\b[^.\d]{0,12}(\d{1,2})\s*%/) || t.match(/(\d{1,2})\s*%\s*(?:bigger|larger|gr[öo]sser|größer|plus grand|m[áa]s grande|maior|groter)/);
     if(m){ res.bigger=1+(+m[1])/100; res.notes.push("Logo "+m[1]+"% bigger (from instructions)."); } }
@@ -1943,13 +2006,17 @@ function readSpecial(p,sp){
     const q=sp.match(new RegExp(V+"[^.\"'“”‘’«»]{0,30}[\"'“”‘’«»]([^\"'“”‘’«»]{2,40})[\"'“”‘’«»]","i")) || sp.match(new RegExp(V+"[^.]{0,30}?\\b([A-ZÀ-Þ][A-ZÀ-Þ&'\\- ]{3,40}[A-ZÀ-Þ])\\b")) || sp.match(new RegExp("\\b([A-ZÀ-Þ][A-ZÀ-Þ&'\\-]{3,40})\\b[^.]{0,12}"+V));
     if(q){ res.removeWord=q[1].trim(); res.notes.push("Asked to remove \u201c"+res.removeWord+"\u201d: the studio takes out the line of text with that many letters. Check it."); }
     else res.notes.push("The instructions ask to remove part of the artwork: take it out by hand before uploading."); }
+  { const Q="[\"'\u201c\u201d\u2018\u2019\u00ab\u00bb]", m=sp.match(new RegExp("(?:instead of|in place of|au lieu de|statt|anstatt|en lugar de|en vez de|invece di|in plaats van)\\s*"+Q+"([^\"'\u201c\u201d\u2018\u2019\u00ab\u00bb]{2,40})"+Q+"[^\"'\u201c\u201d\u2018\u2019\u00ab\u00bb]{0,25}?"+Q+"([^\"'\u201c\u201d\u2018\u2019\u00ab\u00bb]{2,40})"+Q,"i"))
+      || sp.match(new RegExp("(?:replace|change|remplacer|ersetzen|cambiar|sostituire|vervang)\\s*(?:the\\s+(?:text|word)\\s*)?"+Q+"([^\"'\u201c\u201d\u2018\u2019\u00ab\u00bb]{2,40})"+Q+"\\s*(?:with|by|to|into|par|en|durch|mit|por|con|con|door)\\s*"+Q+"([^\"'\u201c\u201d\u2018\u2019\u00ab\u00bb]{2,40})"+Q,"i"));
+    if(m){ res.removeWord=m[1].trim(); res.replaceWith=m[2].trim(); res.notes=res.notes.filter(n=>!/^Asked to remove/.test(n)); res.notes.push("Asked to change \u201c"+res.removeWord+"\u201d to \u201c"+res.replaceWith+"\u201d: the studio takes out that line and sets the new word in a bold sans. Check the font."); } }
   if(/photo\s*-?\s*realisti|foto\s*-?\s*realist|photoréalist|fotorealist|as a photo|print the photo/.test(t)) res.photo=true;
   if(/(do not|don't|dont|please don't)\s+(remove|delete|leave out)|include all|keep all|nothing removed|alle (texte|details)|nichts (weg|entfern)/.test(t)) res.keepAll=true;
   const old=t.match(/old mat\s*:?\s*(\d{6,})|re-?order|same (design )?as (before|last|old)|wie (die |das )?(alte|letzte)/); if(old) res.notes.push("Reorder"+(old[1]?" of mat "+old[1]:"")+": check the previous design first.");
   // "White text." with no other logo colour: the lettering (the artwork's black/grey) takes that colour, the coloured parts of
   // the emblem keep theirs (Stans & Press 5176836: yellow circle stays yellow, black lettering goes white)
-  { const m=sp.match(/\b(white|black|grey|gray|silver|blanc|blanco|wei(?:ss|ß)|wit|zwart|noir|negro|schwarz)\s+(?:text|lettering|letters|writing|texte|schrift)\b|\b(?:text|lettering|letters|writing)\s+(?:(?:in|to|change[ds]?|should be|to be|must be|en)\s+){0,3}(white|black|grey|gray|silver)\b/i);
-    if(m){ const word=(m[1]||m[2]).toLowerCase(), W={blanc:"white",blanco:"white",weiss:"white","weiß":"white",wit:"white",zwart:"black",noir:"black",negro:"black",schwarz:"black",gray:"grey"}[word]||word;
+  { const m=sp.match(/\b(white|black|grey|gray|silver|blanc|blanco|wei(?:ss|ß)|wit|zwart|noir|negro|schwarz)\s+(?:text|lettering|letters|writing|texte|schrift)\b|\b(?:text|lettering|letters|writing)\s+(?:(?:in|to|change[ds]?|should be|to be|must be|en)\s+){0,3}(white|black|grey|gray|silver)\b|\b(?:[eé]criture|texte?s?|lettres?|lettrage|letras?|scritt[ae]|schrift(?:zug)?)\s+(?:en\s+|in\s+)?(blanc(?:he)?s?|noire?s?|gris(?:es?)?|blanc[oa]s?|negr[oa]s?|bianc[oa]|bianche|ner[oa]|nere|wei(?:ss|ß)e?r?|schwarze?r?)\b/i);
+    /* noun first, adjective after (Paradiso 5185868: "FOND 110 ECRITURE BLANCHE" = white writing; the designer did white) */
+    if(m){ const raw=(m[1]||m[2]||m[3]).toLowerCase(), word=/^blanc|^bianc|^wei/.test(raw)?"white":/^noir|^negr|^ner|^schwarz/.test(raw)?"black":/^gris/.test(raw)?"grey":raw, W={blanc:"white",blanco:"white",weiss:"white","weiß":"white",wit:"white",zwart:"black",noir:"black",negro:"black",schwarz:"black",gray:"grey"}[word]||word;
       const ty=res.logo.find(y=>(y.name||"").toLowerCase().includes(W)) || (W==="white"? extremeYarn(p,false) : W==="black"? extremeYarn(p,true) : null);
       if(ty && res.logo.length<=2 && !/\blogo\b/i.test(sp.replace(m[0],""))){ res.textYarn=ty; res.logo=[]; /* other colours in such a note are about the paper or older requests (Regus 5176629: the designer kept the red dot) */ res.notes.push("Lettering in "+ty.label+", the emblem keeps its colours (from instructions)."); } } }
   // A hex colour ("our dark turquoise color is #245056. White text.", Stans & Press 5176836): the nearest yarn. With a separate
@@ -1970,7 +2037,7 @@ function fillFromOrder(txt){
   const num=v=>parseFloat(String(v).replace(",","."));
   const done=[], missed=[];
   // every order starts from a clean slate
-  S.edgeCm=null; S.alignX=null; S.alignY=null; S.fill=false; S.stackReq=false; S.removeWord=null; S.logoCm=null; S.bigger=1; S.textYarn=null; S.logoWord=null; S.colourMap=[]; S.innerPanel=null; S.bgLocked=false; S.bgSrc=null; S.bgOrder=null; S.photoReq=false; S.photoUser=false; S.logoSet=[]; S.logoYarn="auto"; S.photo=false; S.keepAll=false; S.orderNotes=[]; S.corner="square"; $("corner").value="square";
+  S.edgeCm=null; S.alignX=null; S.alignY=null; S.fill=false; S.stackReq=false; S.removeWord=null; S.replaceWith=null; S.logoCm=null; S.frameLine=false; S.bigger=1; S.textYarn=null; S.logoWord=null; S.colourMap=[]; S.innerPanel=null; S.bgLocked=false; S.bgSrc=null; S.bgOrder=null; S.photoReq=false; S.photoUser=false; S.logoSet=[]; S.logoYarn="auto"; S.photo=false; S.keepAll=false; S.orderNotes=[]; S.corner="square"; $("corner").value="square";
   S.minDetail=3; $("minDetail").value=3; const ph0=$("photoMode"); if(ph0) ph0.checked=false;
   const id=(txt.match(/Design Number\s*:?\s*(\d{4,})/i)||txt.match(/Design Number[\s\S]{0,60}?\b(\d{6,8})\b/i)||[])[1]; if(id){ S.id=id; $("designId").value=id; done.push("design "+id); } else missed.push("design ID");
   const prod=(txt.match(/^[ \t]*\d+\s*-\s*(.*(?:impression|colou?r\s*star|promo|scrape).*)$/im)||[])[1]||"";
@@ -2004,7 +2071,7 @@ function fillFromOrder(txt){
     if(set.length===1){ S.logoYarn=set[0]; S.logoSet=[]; } else if(set.length>1){ S.logoSet=set; S.logoYarn="set"; }
     notes.push("logo "+set.join(" + ")+" (from instructions)"); }
   if(SP.edgeCm) S.edgeCm=SP.edgeCm;
-  S.alignX=SP.alignX; S.alignY=SP.alignY; S.fill=SP.fill; S.stackReq=!!SP.stack; S.removeWord=SP.removeWord||null; S.logoCm=SP.logoCm||null; S.bigger=SP.bigger||1; S.textYarn=SP.textYarn? SP.textYarn.label : null; S.logoWord=SP.logoWord; S.colourMap=SP.colourMap; if(SP.logoWord){ S.orderLogo=true; notes.push("logo "+SP.logoWord); } if(SP.fill) notes.push("logo fills the mat"); if(SP.logo.length) S.orderLogo=true; if(SP.alignX||SP.alignY) notes.push("logo "+[SP.alignY,SP.alignX].filter(Boolean).join(" "));
+  S.alignX=SP.alignX; S.alignY=SP.alignY; S.fill=SP.fill; S.stackReq=!!SP.stack; S.removeWord=SP.removeWord||null; S.replaceWith=SP.replaceWith||null; S.logoCm=SP.logoCm||null; S.frameLine=!!SP.frameLine; S.bigger=SP.bigger||1; S.textYarn=SP.textYarn? SP.textYarn.label : null; S.logoWord=SP.logoWord; S.colourMap=SP.colourMap; if(SP.logoWord){ S.orderLogo=true; notes.push("logo "+SP.logoWord); } if(SP.fill) notes.push("logo fills the mat"); if(SP.logo.length) S.orderLogo=true; if(SP.alignX||SP.alignY) notes.push("logo "+[SP.alignY,SP.alignX].filter(Boolean).join(" "));
   if(SP.shape){ S.corner=SP.shape; $("corner").value=SP.shape; notes.push(SP.shape+" mat"); }
   if(SP.photo){ S.photoReq=true; notes.push("photo-realistic artwork requested"); }
   if(SP.keepAll){ S.keepAll=true; S.minDetail=1; $("minDetail").value=1; notes.push("keep all small details"); }
