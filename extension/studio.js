@@ -445,14 +445,20 @@ function analyze(){
   // a gold rim and gold script, order: logo C11 Gold on C06 Black). The designer drops the fill: the mat shows through,
   // the rim and lettering stay. Kept when the order names that colour, or names no logo colour (round badges stay solid).
   // Also a card in the mat's own colour (Daily Grinds 5166262: beige disc, mat 120 Sandalwood, black lettering): it is the mat.
+  let cardBox=null, wasCard=null;
   if(!S.cleanup && (S.orderLogo || S.bgOrder)){ const pl=pal(), ys=(S.orderLogo?(S.logoYarn==="set"?S.logoSet:[S.logoYarn]):[]).map(l=>yarnBy(pl,l)).filter(Boolean), matY=S.bgOrder?yarnBy(pl,S.bgOrder):null;
     const DROP= bgC>=0? bgC : TR, K=cents.length, skip=k=>k===bgC||k===panelC; let rest=0; for(let i=0;i<N;i++){ const v=idx[i]; if(v!==TR && !skip(v)) rest++; }
     let card=-1;
     for(let k=0;k<K;k++){ if(skip(k) || cnt[k]<0.4*rest) continue; if(ys.some(y=>de2000(y.lab,cents[k].lab)<15)) continue; if(!ys.length && !(matY && de2000(matY.lab,cents[k].lab)<15)) continue;
       let x0=w,y0=h,x1=-1,y1=-1; for(let y=0;y<h;y++) for(let x=0;x<w;x++) if(idx[y*w+x]===k){ if(x<x0)x0=x; if(x>x1)x1=x; if(y<y0)y0=y; if(y>y1)y1=y; }
       const A=(x1-x0+1)*(y1-y0+1); let inBox=0; for(let y=y0;y<=y1;y++) for(let x=x0;x<=x1;x++){ const v=idx[y*w+x]; if(v===TR||skip(v)) continue; inBox++; }
-      if(inBox>=0.9*rest && inBox>=0.72*A && cnt[k]>=0.4*A){ card=k; break; } }
-    if(card>=0){ for(let i=0;i<N;i++) if(idx[i]===card) idx[i]=DROP; if(DROP!==TR) cnt[DROP]+=cnt[card]; else trN+=cnt[card]; cnt[card]=0; S.cardDropped=labHex(cents[card].lab); } }
+      if(inBox>=0.9*rest && inBox>=0.72*A && cnt[k]>=0.4*A){ card=k; cardBox=[x0,y0,x1,y1]; break; } }
+    /* lettering in the page colour drawn on that card (Poisson Siffleur 5186634: white arched name on the blue square of a
+       screenshot, mat 107 Royal Blue = the square) would merge with the page once the card goes: it becomes its own colour first */
+    if(card>=0 && DROP===bgC && S.bgConn){ const nk=cents.length; let moved=0; const [cx0,cy0,cx1,cy1]=cardBox;
+      for(let y=cy0;y<=cy1;y++) for(let x=cx0;x<=cx1;x++){ const i=y*w+x; if(idx[i]===bgC && !S.bgConn[i]){ idx[i]=nk; moved++; } }
+      S.cardText=moved; if(moved){ cents.push({lab:cents[bgC].lab.slice()}); const c2=new Float64Array(cents.length); c2.set(cnt); c2[nk]=moved; c2[bgC]-=moved; cnt=c2; } }
+    if(card>=0){ wasCard=new Uint8Array(N); for(let i=0;i<N;i++) if(idx[i]===card){ idx[i]=DROP; wasCard[i]=1; } if(DROP!==TR) cnt[DROP]+=cnt[card]; else trN+=cnt[card]; cnt[card]=0; S.cardDropped=labHex(cents[card].lab); } }
   // Screenshots carry phone/browser chrome (status bar, tab titles, a chevron in the corner) far from the logo near the
   // picture edge (La Salvetat 5166001). Small groups like that are dropped; details close to the logo stay.
   S.chromeDropped=0; S.cardDropped=null;
@@ -465,8 +471,12 @@ function analyze(){
       // the logo = the largest group plus everything within reach of it, step by step (PACE → HIRE → its rules)
       const kept=new Uint8Array(gc.n+1); kept[G]=1; let grew=true;
       while(grew){ grew=false; for(let g=1;g<=gc.n;g++){ if(kept[g]||!cntG[g]) continue; for(let k=1;k<=gc.n;k++) if(kept[k] && (gap(g,k)<=0.08*M || cntG[g]>=0.03*cntG[G])){ kept[g]=1; grew=true; break; } } }
+      /* lettering on the artwork's own card is never screen chrome (Poisson Siffleur 5186634: the arched name on the blue square
+         of a phone screenshot sat near the picture edge and was dropped; "missing the text") */
+      let pb=cardBox; if(panelC>=0){ pb=[w,h,-1,-1]; for(let i=0;i<N;i++) if(idx[i]===panelC){ const x=i%w, y=(i-x)/w; if(x<pb[0])pb[0]=x; if(y<pb[1])pb[1]=y; if(x>pb[2])pb[2]=x; if(y>pb[3])pb[3]=y; } }
+      const onCard=g=> pb && gc.x0[g]>=pb[0] && gc.y0[g]>=pb[1] && gc.x1[g]<=pb[2] && gc.y1[g]<=pb[3];
       const drop=new Uint8Array(gc.n+1); let nd=0;
-      for(let g=1;g<=gc.n;g++){ if(kept[g] || !cntG[g]) continue; const nearEdge= gc.x0[g]<edge || gc.y0[g]<edge || gc.x1[g]>w-1-edge || gc.y1[g]>h-1-edge;
+      for(let g=1;g<=gc.n;g++){ if(kept[g] || !cntG[g] || onCard(g)) continue; const nearEdge= gc.x0[g]<edge || gc.y0[g]<edge || gc.x1[g]>w-1-edge || gc.y1[g]>h-1-edge;
         if(nearEdge){ drop[g]=1; nd++; } }
       if(nd){ for(let i=0;i<N;i++) if(lm[i] && drop[gc.lab[i]]){ const v=idx[i]; idx[i]=DROP; cnt[v]--; if(DROP!==TR) cnt[DROP]++; else trN++; } S.chromeDropped=nd; } } }
   S.shadowDropped=0; S.specksDropped=0; S.shadeMerged=null; S.paleSd=[];
@@ -480,7 +490,7 @@ function analyze(){
       { let s1=0,s2=0,n=0; for(let i=0;i<N;i+=3){ if(idx[i]!==k) continue; const q=i*4, l=rgbToLab(data[q],data[q+1],data[q+2])[0]; s1+=l; s2+=l*l; n++; }
         const sd=n? Math.sqrt(Math.max(0,s2/n-(s1/n)**2)) : 0; (S.paleSd=S.paleSd||[]).push([labHex(cents[k].lab),+sd.toFixed(2)]); if(sd<PALE_FLAT_SD) continue; }
       const cc=components(w,h,i=>idx[i]===k,()=>true), tb=new Float64Array(cc.n+1), tl=new Float64Array(cc.n+1);
-      for(let i=0;i<N;i++){ if(idx[i]!==k) continue; const x=i%w, q=cc.lab[i]; for(const j of [x>0?i-1:-1,x<w-1?i+1:-1,i-w,i+w]){ if(j<0||j>=N) continue; const v=idx[j]; if(v===k) continue; if(v===bgC||v===TR||pale[v]) tb[q]++; else if(isLogo(v)) tl[q]++; } }
+      for(let i=0;i<N;i++){ if(idx[i]!==k) continue; const x=i%w, q=cc.lab[i]; for(const j of [x>0?i-1:-1,x<w-1?i+1:-1,i-w,i+w]){ if(j<0||j>=N) continue; const v=idx[j]; if(v===k) continue; if(wasCard && wasCard[j]){ tl[q]++; continue; } /* drawn on the dropped mat-coloured card: lettering, not a halo (Poisson Siffleur) */ if(v===bgC||v===TR||pale[v]) tb[q]++; else if(isLogo(v)) tl[q]++; } }
       const near=de2000(cents[k].lab,cents[bgC].lab)<8, drop=new Uint8Array(cc.n+1); let dn=0; for(let q=1;q<=cc.n;q++){ const t=tb[q]+tl[q]; if(t && ((tl[q]>=0.25*t && tb[q]>=0.15*t) || (near && tb[q]>=0.6*t))){ drop[q]=1; dn+=cc.size[q]; } }
       if(dn>=0.6*cnt[k]){ const all=dn>=0.85*cnt[k]; for(let i=0;i<N;i++) if(idx[i]===k && (all||drop[cc.lab[i]])){ idx[i]=bgC; cnt[k]--; cnt[bgC]++; } S.shadowDropped++; } }
     // Specks: a colour with a sliver of the logo's pixels, scattered in crumbs (pink JPEG specks in a white crest, 5166967)
@@ -977,9 +987,14 @@ function extremeYarn(p,dark){ let b=null; for(const y of YARNS[p]){ if(y.manual)
      artwork's own background colour. Picking a background by hand always wins. */
 function decideBg(){ const p=pal(); S.bgNote="";
   if(S.bgSrc==="user"||S.bgSrc==="instr") return;
+  if(S.bgSrc!=="order" && S.tplMat){ const m=nearestYarn(p,S.tplMat); S.bg=m.yarn.label; S.bgNote="Mat "+S.bg+" taken from the customer's template (Designer's Choice)."; return; }
   const a=S.clusters.find(c=>c.panel)||S.clusters.find(c=>c.bg);
   if(S.bgSrc==="order"){ const oy=yarnBy(p,S.bgOrder); if(!oy){ S.bgSrc=null; return decideBg(); }
     const isBlack=oy===extremeYarn(p,true); // the portal's default
+    /* a coloured card standing on a white page (Owlett-Jaton 5186400: blue rounded box with a white rim on white) is part of the
+       logo, not the backdrop: the designer kept the order's black and drew the blue box on it */
+    const pg=S.clusters.find(c=>c.bg && !c.panel);
+    if(isBlack && a && a.panel && pg && pg.lab[0]>85 && chromaOf(pg.lab)<10 && chromaOf(a.lab)>20){ a.panel=false; a.bg=false; S.bg=oy.label; S.bgNote="Coloured box kept as part of the logo on the order's "+oy.label+"."; return; }
     if(isBlack && a && chromaOf(a.lab)>20 && a.lab[0]>25 && a.lab[0]<92){ S.bg=a.yarn; S.bgNote="Background "+a.yarn+" taken from the artwork (the order showed the default black)."; }
     else S.bg=oy.label; return; }
   if(!a){ if(!S.bg || !yarnBy(p,S.bg)) S.bg=extremeYarn(p,true).label; return; }
@@ -1080,10 +1095,19 @@ function modeFilter(idx,w,h,K){
 function computeBBox(){
   /* a colour that comes out as the mat's own yarn is invisible: it does not size the logo (Frameworks 5185882: the dark card
      around the logo became the mat colour, but still counted, so the logo was placed at a third of the mat) */
-  const {w,h}=S.work, idx=S.idx; const isBg=v=>v===255 || (S.clusters[v]&&(S.clusters[v].bg || (S.clusters[v].yarn===S.bg && !S.photo)));
+  const {w,h}=S.work, idx=S.idx; const isBg=v=>v===255 || (S.clusters[v]&&(S.clusters[v].bg || (S.clusters[v].yarn===S.bg && !S.photo && !S.roundBadge)));
   let x0=w,y0=h,x1=-1,y1=-1;
   for(let y=0;y<h;y++) for(let x=0;x<w;x++){ if(!isBg(idx[y*w+x])){ if(x<x0)x0=x; if(x>x1)x1=x; if(y<y0)y0=y; if(y>y1)y1=y; } }
   S.bbox = x1<0? {x:0,y:0,w:w,h:h} : {x:x0,y:y0,w:x1-x0+1,h:y1-y0+1};
+  /* A round badge on a circular mat (Fluid Dynamics 5186363, "circular mat please"): the designer made the badge the mat, its
+     navy disc filling the whole circle. The logo is a badge when one colour fills its circle edge to edge and nothing is outside. */
+  if(S.corner==="circle" && !S.roundBadge && x1>x0+40 && Math.abs((x1-x0)-(y1-y0))<0.04*(x1-x0)){ const cx=(x0+x1)/2, cy=(y0+y1)/2, r=Math.min(x1-x0,y1-y0)/2;
+    const ring=new Map(); let rn=0, outInk=0, outN=0;
+    for(let y=y0;y<=y1;y+=2) for(let x=x0;x<=x1;x+=2){ const d=Math.hypot(x-cx,y-cy)/r, v=idx[y*w+x];
+      if(d>1.04){ outN++; if(!isBg(v)) outInk++; } else if(d>0.9 && d<0.98){ rn++; if(!isBg(v)) ring.set(v,(ring.get(v)||0)+1); } }
+    const top=[...ring.entries()].sort((a,b)=>b[1]-a[1])[0];
+    if(top && rn && top[1]>=0.85*rn && outN && outInk<0.03*outN){ const c=S.clusters[top[0]]; S.roundBadge=c.yarn;
+      if(S.bgSrc!=="user" && S.bgSrc!=="instr"){ S.bg=c.yarn; S.bgNote="Round badge fills the circular mat: mat "+c.yarn+" (the badge's own colour)."; } } }
   // A logo inside a rectangular frame (Parc Fermé 5175873): the frame is the mat's border line, designers put it close to the edge.
   // Frame = the logo's outer rows and columns are inked along most of their length, and the inside is mostly empty.
   S.frameLogo=false;
@@ -1155,7 +1179,10 @@ function doTrace(){
   const own=order.map((g,li)=>{ const m=new Uint8Array(N); for(let i=0;i<N;i++) m[i]= layerOf[S.idx[i]]===li ? 1:0; return m; });
   // A line of lettering too small to tuft (Mason Brewing 5185628: "BREWERY · TAPROOM · CORNWALL" at about 2 cm under a 10 cm
   // "M"): designers leave it out. The top or bottom line, under 24 mm high and under 0.3 of the logo's biggest lettering, goes.
-  S.tinyDropped=null;
+  /* v47: only lines too small to tuft at all. J&H 5186515 "INDEPENDENT VEHICLE SPECIALIST" (10 mm) was dropped and the designer
+     called it missing; the Mason designer had dropped a 16 mm line. A missing line is the worse fault, so keep from 8 mm up. */
+  /* unless the customer allows it: "If the small text is not visible, please remove it" (TruckFix 5166203) -> lines under 24 mm go */
+  const TINY_MM= S.dropSmallOk? 24 : 8; S.tinyDropped=null;
   if(!S.keepThin && window.TINY_DROP!==false){ const any=new Uint8Array(w*h); for(const m of own) for(let i=0;i<w*h;i++) if(m[i]) any[i]=1;
     const cc=components(w,h,i=>any[i]===1,()=>true), items=[]; for(let q=1;q<=cc.n;q++){ const hh=cc.y1[q]-cc.y0[q]+1; if(cc.size[q]>=6 && hh>=3) items.push({q,x0:cc.x0[q],x1:cc.x1[q],y0:cc.y0[q],y1:cc.y1[q],h:hh,cy:(cc.y0[q]+cc.y1[q])/2}); }
     items.sort((a,b)=>a.x0-b.x0); const lines=[];
@@ -1163,7 +1190,7 @@ function doTrace(){
     const text=lines.filter(l=>l.qs.length>=6).map(l=>{ const a=l.hs.slice().sort((x,y)=>x-y); l.med=a[a.length>>1]; return l; });
     const words=lines.filter(l=>l.qs.length>=3).map(l=>{ const a=l.hs.slice().sort((x,y)=>x-y); return a[a.length>>1]; });
     if(text.length>=1 && words.length>=2){ const big=Math.max(...words), top=Math.min(...items.map(o=>o.y0)), bot=Math.max(...items.map(o=>o.y1));
-      for(const L of text){ const mm=L.med*mmPerPx; if(mm>=24 || L.med>=0.3*big) continue; const edge= L.y1>=bot-2 || L.y0<=top+2; if(!edge) continue;
+      for(const L of text){ const mm=L.med*mmPerPx; if(mm>=TINY_MM || L.med>=0.3*big) continue; const edge= L.y1>=bot-2 || L.y0<=top+2; if(!edge) continue;
         const kill=new Set(L.qs); for(const o of items) if(o.x0>=L.x0-2&&o.x1<=L.x1+2&&o.y0>=L.y0-2&&o.y1<=L.y1+2) kill.add(o.q);
         for(const m of own) for(let i=0;i<w*h;i++) if(m[i] && kill.has(cc.lab[i])) m[i]=0; S.tinyDropped=(S.tinyDropped?S.tinyDropped+"; ":"")+L.qs.length+" letters, "+Math.round(mm)+" mm high"; } } }
   const keeps=own.map(m=>S.keepThin? null : smallSymbols(m,w,h,30/mmPerPx)), pre= keeps.some(Boolean)? own.map(m=>m.slice()) : null;
@@ -1280,7 +1307,8 @@ function layout(){
   let k=Math.max(1e-6,Math.min(aw/bb.w, ah/bb.h))*(S.fill||S.frameLogo?Math.max(S.scale,1):S.scale);
   { const kMax=Math.min((matW-2*(off+Math.min(matW,matH)*0.02))/bb.w,(matH-2*(off+Math.min(matW,matH)*0.02))/bb.h); // never closer than 2% to the edge
     if(S.logoCm && S.logoCm.v>0){ k=Math.min(kMax, S.logoCm.v*10/(S.logoCm.dim==="h"? bb.h : bb.w)); }
-    else if(S.bigger && S.bigger!==1) k=Math.min(kMax, k*S.bigger); }
+    else if(S.bigger && S.bigger!==1) k=Math.min(kMax, k*S.bigger);
+    if(S.corner==="circle" && S.roundBadge) k=(Math.min(matW,matH)-2*bw)/Math.max(bb.w,bb.h); /* the badge's edge is the mat's edge */ }
   let cx=matW/2+S.dx/100*matW, cy=ccy+S.dy/100*matH;
   if(S.corner==="square"||S.corner==="rounded"){ const lw=bb.w*k, lh=bb.h*k, m0=off+margin;
     if(S.alignX==="left") cx=m0+lw/2+S.dx/100*matW; else if(S.alignX==="right") cx=matW-m0-lw/2+S.dx/100*matW;
@@ -1665,7 +1693,11 @@ const ART_PREF=[/no-?effects/i,/reviewed/i];
 /* Which of several customer files is the best artwork: enough pixels, and clean flat colour like a logo file rather than
    a photo of a shop front or a mat (a 12 MP photo must not beat a crisp 1 MP logo). Clean files (most pixels in a few flat colours) come first; among them, more pixels and flatter colour win. */
 // the portal's mat mock-ups: "noeffects-artwork", and files named with the mat size ("KAVAZ s.r.o. 90x90.png", "…_80X100H_…")
-const MOCKUP=/no-?effects|\b\d{2,3}\s*[x×]\s*\d{2,3}\s*[hw]?\b|_\d{2,3}x\d{2,3}/i;
+/* also the customer's own layout template ("vorlage.png", Geiss 5186605: a mat mock-up with a thin border line that was traced) */
+const TEMPLATE=/vorlage|template|maquette|muster|bozza|plantilla|voorbeeld/i;
+/* the most common opaque colour of a picture, in Lab */
+async function dominantLab(b){ const bm=await createImageBitmap(b), s=Math.min(1,128/Math.max(bm.width,bm.height)), cv=document.createElement("canvas"); cv.width=Math.max(1,Math.round(bm.width*s)); cv.height=Math.max(1,Math.round(bm.height*s)); const g=cv.getContext("2d"); g.drawImage(bm,0,0,cv.width,cv.height); const d=g.getImageData(0,0,cv.width,cv.height).data, hm=new Map(); for(let i=0;i<d.length;i+=4){ if(d[i+3]<200) continue; const k=(d[i]>>4)<<8|(d[i+1]>>4)<<4|(d[i+2]>>4); hm.set(k,(hm.get(k)||0)+1); } const top=[...hm.entries()].sort((a,b)=>b[1]-a[1])[0]; if(!top) return null; const k=top[0]; let r=0,gg=0,bb=0,n=0; for(let i=0;i<d.length;i+=4){ if(d[i+3]<200) continue; if(((d[i]>>4)<<8|(d[i+1]>>4)<<4|(d[i+2]>>4))!==k) continue; r+=d[i]; gg+=d[i+1]; bb+=d[i+2]; n++; } return rgbToLab(Math.round(r/n),Math.round(gg/n),Math.round(bb/n)); }
+const MOCKUP=/no-?effects|\b\d{2,3}\s*[x×]\s*\d{2,3}\s*[hw]?\b|_\d{2,3}x\d{2,3}|vorlage|template|maquette|muster|bozza|plantilla|voorbeeld/i;
 async function artScore(blob){
   try{ const bm=await createImageBitmap(blob), w=bm.width, h=bm.height, sc=Math.min(1,256/Math.max(w,h)), cw=Math.max(1,Math.round(w*sc)), ch=Math.max(1,Math.round(h*sc));
     const c=document.createElement("canvas"); c.width=cw; c.height=ch; const g=c.getContext("2d"); g.drawImage(bm,0,0,cw,ch); const d=g.getImageData(0,0,cw,ch).data;
@@ -1718,9 +1750,11 @@ async function useOrder(o){
       if(proofPdf && pool.length>1){ const gone=vec; pool=pool.filter(x=>x!==gone); if(a===gone) a=pool[0]; vec=null; } /* a portal proof sheet of a mat, not the logo */
       else if(cv.imageOnly){ pdfPic={x:vec, b:await new Promise(res=>cv.toBlob(res,"image/png"))}; vec=null; } }catch(e){} busy(null); }
   if(!vec && pool.length>1){ // several pictures: use the best one (clean logo files first, then the sharpest), like the designers pick the best file
-    busy("Comparing "+pool.length+" artwork files…"); let best=null,bs=-1;
+    busy("Comparing "+pool.length+" artwork files…"); let best=null,bs=-1,tpl=null;
     for(const x of pool){ try{ let b; if(pdfPic && x===pdfPic.x) b=pdfPic.b; else { if(/\.(pdf|ai|svg)$/i.test(x.name)) continue; const r=await fetch("api/file?u="+encodeURIComponent(x.url)); if(!r.ok) continue; b=await r.blob(); }
-      const sc=await artScore(b); if(MOCKUP.test(x.name)) sc.score-=3; if(sc.score>bs){ bs=sc.score; best={x,b,sc}; } }catch(e){} }
+      const sc=await artScore(b); if(MOCKUP.test(x.name)) sc.score-=3; if(TEMPLATE.test(x.name)) tpl=b; if(sc.score>bs){ bs=sc.score; best={x,b,sc}; } }catch(e){} }
+    /* Designer's Choice with the customer's own template (Geiss 5186605 vorlage.png: anthracite mat): the template's mat colour is the mat */
+    if(best && tpl && tpl!==best.b && !S.bgOrder){ try{ S.tplMat=await dominantLab(tpl); }catch(e){} }
     busy(null); if(best){ lookupMsg(pool.length+" artwork files: using "+best.x.name+" (logo "+best.sc.logoW+" × "+best.sc.logoH+" px, "+(best.sc.flat>=0.75?"clean logo":"photo-like")+"). Use Load to pick another."); await loadFromBlob(best.b, best.x===(pdfPic&&pdfPic.x)? best.x.name.replace(/\.pdf$/i,".png") : best.x.name); return; } }
   await loadArtwork(a);
 }
@@ -2014,9 +2048,10 @@ function readSpecial(p,sp){
   const old=t.match(/old mat\s*:?\s*(\d{6,})|re-?order|same (design )?as (before|last|old)|wie (die |das )?(alte|letzte)/); if(old) res.notes.push("Reorder"+(old[1]?" of mat "+old[1]:"")+": check the previous design first.");
   // "White text." with no other logo colour: the lettering (the artwork's black/grey) takes that colour, the coloured parts of
   // the emblem keep theirs (Stans & Press 5176836: yellow circle stays yellow, black lettering goes white)
-  { const m=sp.match(/\b(white|black|grey|gray|silver|blanc|blanco|wei(?:ss|ß)|wit|zwart|noir|negro|schwarz)\s+(?:text|lettering|letters|writing|texte|schrift)\b|\b(?:text|lettering|letters|writing)\s+(?:(?:in|to|change[ds]?|should be|to be|must be|en)\s+){0,3}(white|black|grey|gray|silver)\b|\b(?:[eé]criture|texte?s?|lettres?|lettrage|letras?|scritt[ae]|schrift(?:zug)?)\s+(?:en\s+|in\s+)?(blanc(?:he)?s?|noire?s?|gris(?:es?)?|blanc[oa]s?|negr[oa]s?|bianc[oa]|bianche|ner[oa]|nere|wei(?:ss|ß)e?r?|schwarze?r?)\b/i);
+  { const m=sp.match(/\b(white|black|grey|gray|silver|blanc|blanco|wei(?:ss|ß)|wit|zwart|noir|negro|schwarz)\s+(?:text|lettering|letters|writing|texte|schrift)\b|\b(?:text|lettering|letters|writing)\s+(?:(?:in|to|change[ds]?|should be|to be|must be|en)\s+){0,3}(white|black|grey|gray|silver)\b|\b(?:[eé]criture|texte?s?|lettres?|lettrage|letras?|scritt[ae]|schrift(?:zug)?)\s+(?:en\s+|in\s+)?(blanc(?:he)?s?|noire?s?|gris(?:es?)?|blanc[oa]s?|negr[oa]s?|bianc[oa]|bianche|ner[oa]|nere|wei(?:ss|ß)e?r?|schwarze?r?)\b|\b(?:text|logo|schrift(?:zug)?|lettering)\b[^!?]{0,25}?\bin\s+(wei(?:ss|ß)|schwarz|white|black|blanc|noir)(?![a-zäöü])/i);
+    /* German: "Bitte Text Logo etc. in weiß" (Geiss 5186605) */
     /* noun first, adjective after (Paradiso 5185868: "FOND 110 ECRITURE BLANCHE" = white writing; the designer did white) */
-    if(m){ const raw=(m[1]||m[2]||m[3]).toLowerCase(), word=/^blanc|^bianc|^wei/.test(raw)?"white":/^noir|^negr|^ner|^schwarz/.test(raw)?"black":/^gris/.test(raw)?"grey":raw, W={blanc:"white",blanco:"white",weiss:"white","weiß":"white",wit:"white",zwart:"black",noir:"black",negro:"black",schwarz:"black",gray:"grey"}[word]||word;
+    if(m){ const raw=(m[1]||m[2]||m[3]||m[4]).toLowerCase(), word=/^blanc|^bianc|^wei/.test(raw)?"white":/^noir|^negr|^ner|^schwarz/.test(raw)?"black":/^gris/.test(raw)?"grey":raw, W={blanc:"white",blanco:"white",weiss:"white","weiß":"white",wit:"white",zwart:"black",noir:"black",negro:"black",schwarz:"black",gray:"grey"}[word]||word;
       const ty=res.logo.find(y=>(y.name||"").toLowerCase().includes(W)) || (W==="white"? extremeYarn(p,false) : W==="black"? extremeYarn(p,true) : null);
       if(ty && res.logo.length<=2 && !/\blogo\b/i.test(sp.replace(m[0],""))){ res.textYarn=ty; res.logo=[]; /* other colours in such a note are about the paper or older requests (Regus 5176629: the designer kept the red dot) */ res.notes.push("Lettering in "+ty.label+", the emblem keeps its colours (from instructions)."); } } }
   // A hex colour ("our dark turquoise color is #245056. White text.", Stans & Press 5176836): the nearest yarn. With a separate
@@ -2037,7 +2072,7 @@ function fillFromOrder(txt){
   const num=v=>parseFloat(String(v).replace(",","."));
   const done=[], missed=[];
   // every order starts from a clean slate
-  S.edgeCm=null; S.alignX=null; S.alignY=null; S.fill=false; S.stackReq=false; S.removeWord=null; S.replaceWith=null; S.logoCm=null; S.frameLine=false; S.bigger=1; S.textYarn=null; S.logoWord=null; S.colourMap=[]; S.innerPanel=null; S.bgLocked=false; S.bgSrc=null; S.bgOrder=null; S.photoReq=false; S.photoUser=false; S.logoSet=[]; S.logoYarn="auto"; S.photo=false; S.keepAll=false; S.orderNotes=[]; S.corner="square"; $("corner").value="square";
+  S.edgeCm=null; S.alignX=null; S.alignY=null; S.fill=false; S.stackReq=false; S.removeWord=null; S.replaceWith=null; S.logoCm=null; S.frameLine=false; S.roundBadge=null; S.tplMat=null; S.dropSmallOk=/\b(small|smaller|tiny|little|kleine?n?|petits?|petites?|peque[ñn][oa]s?|piccol[oi])\s+(text|texts|lettering|writing|schrift|texte?s?|letras|testo|line)\b[^.]{0,80}\b(remove|delete|leave out|omit|entfernen|weglassen|supprimer|enlever|quitar|eliminar|togliere)|\b(remove|delete|leave out|omit|entfernen|weglassen|supprimer|enlever|quitar|eliminar|togliere)\b[^.]{0,30}\b(small|smaller|tiny|kleine?n?|petits?|petites?|peque[ñn][oa]s?|piccol[oi])\s+(text|lettering|writing|schrift|texte?s?|letras|testo)/i.test(txt||""); S.bigger=1; S.textYarn=null; S.logoWord=null; S.colourMap=[]; S.innerPanel=null; S.bgLocked=false; S.bgSrc=null; S.bgOrder=null; S.photoReq=false; S.photoUser=false; S.logoSet=[]; S.logoYarn="auto"; S.photo=false; S.keepAll=false; S.orderNotes=[]; S.corner="square"; $("corner").value="square";
   S.minDetail=3; $("minDetail").value=3; const ph0=$("photoMode"); if(ph0) ph0.checked=false;
   const id=(txt.match(/Design Number\s*:?\s*(\d{4,})/i)||txt.match(/Design Number[\s\S]{0,60}?\b(\d{6,8})\b/i)||[])[1]; if(id){ S.id=id; $("designId").value=id; done.push("design "+id); } else missed.push("design ID");
   const prod=(txt.match(/^[ \t]*\d+\s*-\s*(.*(?:impression|colou?r\s*star|promo|scrape).*)$/im)||[])[1]||"";
