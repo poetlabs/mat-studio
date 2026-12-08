@@ -113,6 +113,10 @@ function applyLogoYarn0(){ const p=pal();
       // shading in the mat's own colour, far from every colour the order asks for (the near-black navy shadows of
       // Amaranta 5169639 on a C29 Navy mat, which went C27 Mid Blue and turned the pink flower blue): it is the mat
       if(mat){ const d2=de2000(c.lab,mat.lab); if(d2<15 && d2<0.5*bd && logoTouch(c)>=0.5){ c.yarn=mat.label; c.de=d2; c.hole=true; continue; } } // shading clings to other colours; dark lettering of its own (Koronidis 5166599) touches the page
+      /* a colour far from every colour the order lists keeps its own yarn: the list is short, not a recolour (Basra 5187331:
+         order Yellow + Carmine Red, the blue shield halves and black outline all went red; the designer kept blue and black).
+         Black or white outlines do so only when the order lists no black or white of its own. */
+      { const ext=!same.length && chromaOf(c.lab)<12 && (c.lab[0]<20 || c.lab[0]>92); if(bd>(ext?25:40)){ const own=nearestYarn(p,c.lab); if(own.de<15 && (chromaOf(c.lab)>=20 || ext)){ c.yarn=own.yarn.label; c.de=own.de; continue; } } }
       c.yarn=b.label; c.de=bd; } return; }
   if(S.logoYarn==="auto" && S.textYarn){ const ty=yarnBy(p,S.textYarn); if(ty){ const ink=S.clusters.filter(c=>!c.bg), neu=ink.filter(c=>chromaOf(c.lab)<12);
       /* one-colour artwork that is all lettering (Paradiso 5185868: pale blue script on a photo, "écriture blanche") takes the colour too */
@@ -514,7 +518,10 @@ function analyze(){
     /* A tiny picture blown up many times (Everist 5185969: 188 px wide, x10): half the purple lettering and the thin triangle
        lines are soft edge pixels, a greyish purple between the ink and the page, and became a second, dark yarn that vanished
        on the black mat. A colour lying on the line from the page to an ink, nearer the ink, is that ink. */
-    if(!S.cleanup && !S.keepAll && bgC>=0 && (S.upscale||1)>=4){ const P=cents[bgC].lab, isLg=v=>v!==TR&&v!==bgC&&v!==panelC;
+    /* on a transparent page the soft edges blend towards the colour hidden under the transparency (Dotyky Harmonie 5187556:
+       muted purple text over light pink, x3.9 -> a third, violet yarn: "blends into multiple colours") */
+    let Ptr=null; if(bgC<0 && trN>0.2*N){ let r=0,g=0,b=0,n=0; for(let i=0;i<N;i+=7){ if(idx[i]!==TR || data[i*4+3]>8) continue; r+=data[i*4]; g+=data[i*4+1]; b+=data[i*4+2]; n++; } if(n>50) Ptr=rgbToLab(Math.round(r/n),Math.round(g/n),Math.round(b/n)); }
+    if(!S.cleanup && !S.keepAll && (bgC>=0 || Ptr) && (S.upscale||1)>=3.5){ const P=bgC>=0? cents[bgC].lab : Ptr, isLg=v=>v!==TR&&v!==bgC&&v!==panelC;
       for(let a=0;a<cents.length;a++){ if(!isLg(a)||!cnt[a]) continue; let best=-1, bd=1e9;
         for(let b=0;b<cents.length;b++){ if(b===a||!isLg(b)||!cnt[b]||cnt[b]<cnt[a]*0.5) continue; const F=cents[b].lab, A=cents[a].lab, v=[F[0]-P[0],F[1]-P[1],F[2]-P[2]], L2=v[0]**2+v[1]**2+v[2]**2; if(L2<400) continue;
           const t=((A[0]-P[0])*v[0]+(A[1]-P[1])*v[1]+(A[2]-P[2])*v[2])/L2, q=[P[0]+t*v[0]-A[0],P[1]+t*v[1]-A[1],P[2]+t*v[2]-A[2]], perp=Math.sqrt(q[0]**2+q[1]**2+q[2]**2)/Math.sqrt(L2);
@@ -995,6 +1002,9 @@ function decideBg(){ const p=pal(); S.bgNote="";
        logo, not the backdrop: the designer kept the order's black and drew the blue box on it */
     const pg=S.clusters.find(c=>c.bg && !c.panel);
     if(isBlack && a && a.panel && pg && pg.lab[0]>85 && chromaOf(pg.lab)<10 && chromaOf(a.lab)>20){ a.panel=false; a.bg=false; S.bg=oy.label; S.bgNote="Coloured box kept as part of the logo on the order's "+oy.label+"."; return; }
+    /* the same box on a transparent page (CK 5187428: red rounded box, "ilman taustaa" = without background; designer: plain
+       black mat, red box, white CK). A full-bleed picture with no transparency still gives its colour to the mat. */
+    if(isBlack && a && chromaOf(a.lab)>20 && S.work && (S.trN||0)>=0.005*S.work.w*S.work.h && !S.clusters.some(c=>c.bg && c!==a)){ a.panel=false; a.bg=false; S.bg=oy.label; S.bgNote="Coloured box on a transparent page kept as part of the logo on the order's "+oy.label+"."; return; }
     if(isBlack && a && chromaOf(a.lab)>20 && a.lab[0]>25 && a.lab[0]<92){ S.bg=a.yarn; S.bgNote="Background "+a.yarn+" taken from the artwork (the order showed the default black)."; }
     else S.bg=oy.label; return; }
   if(!a){ if(!S.bg || !yarnBy(p,S.bg)) S.bg=extremeYarn(p,true).label; return; }
