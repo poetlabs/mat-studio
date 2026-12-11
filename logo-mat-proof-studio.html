@@ -131,7 +131,7 @@ details[open] summary{margin-bottom:10px}
 
 <div class="wrap">
 <header class="top">
-  <h1>Logo Mat <span>Proof Studio</span> <small class="ver" title="Studio version and build date">v50 · 11 Dec 2026</small></h1>
+  <h1>Logo Mat <span>Proof Studio</span> <small class="ver" title="Studio version and build date">v50.1 · 11 Dec 2026</small></h1>
   <p>Drop the customer's logo, pick the mat style. It is redrawn as vectors, snapped to that style's yarn colours, placed on the mat, and packed as .ai + .wmf for upload.</p>
 </header>
 
@@ -2003,7 +2003,9 @@ function matMock(img){ const w0=img.naturalWidth||img.width, h0=img.naturalHeigh
       /* matched on colour alone, the rectangle must hold nearly all of the artwork (a screenshot: only small UI text outside);
          a dark bar inside a logo on a dark-mat order is not a screen (Le Comptoir, Vossia, GT Solutions) */
       const aspOk=Math.abs(Math.log((bw/bh)/ar))<=Math.log(1.18);
-      if(!aspOk){ let inside=0; for(let y=y0;y<=y1;y++) for(let x=x0;x<=x1;x++){ const i=(y*w+x)*4; if(lab[y*w+x]===n || d[i+3]<128) continue; inside++; } if(inside<0.01*N || out>0.15*inside) continue; }
+      if(!aspOk){ let inside=0; for(let y=y0;y<=y1;y++) for(let x=x0;x<=x1;x++){ const i=(y*w+x)*4; if(lab[y*w+x]===n || d[i+3]<128) continue; inside++; } let out2=0; for(let y=0;y<h;y++) for(let x=0;x<w;x++){ if(x>=x0&&x<=x1&&y>=y0&&y<=y1) continue; const i=(y*w+x)*4; if(d[i+3]<128 || m[y*w+x]) continue; if(d[i]<200||d[i+1]<200||d[i+2]<200) out2++; }
+        /* the rest of the same screen colour outside (the black phone screen below the logo band) is not other artwork */
+        if(inside<0.01*N || out2>0.6*inside) continue; }
       if(!best || A>best.A){ best={A,x:x0/sc,y:y0/sc,w:bw/sc,h:bh/sc};
         if(inMat){ /* the same colour split by a band of the logo (the lamp rail across the Duplex mat) is one area: join the parts below and above in the same columns */
           let X0=x0,Y0=y0,X1=x1,Y1=y1, grew=true; const seen=new Set([n]);
