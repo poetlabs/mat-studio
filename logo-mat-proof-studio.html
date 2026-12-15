@@ -131,7 +131,7 @@ details[open] summary{margin-bottom:10px}
 
 <div class="wrap">
 <header class="top">
-  <h1>Logo Mat <span>Proof Studio</span> <small class="ver" title="Studio version and build date">v51 · 14 Dec 2026</small></h1>
+  <h1>Logo Mat <span>Proof Studio</span> <small class="ver" title="Studio version and build date">v52 · 15 Dec 2026</small></h1>
   <p>Drop the customer's logo, pick the mat style. It is redrawn as vectors, snapped to that style's yarn colours, placed on the mat, and packed as .ai + .wmf for upload.</p>
 </header>
 
@@ -1997,7 +1997,9 @@ function matMock(img){ const w0=img.naturalWidth||img.width, h0=img.naturalHeigh
     for(let i0=0;i0<N;i0++){ if(!m[i0]||lab[i0]) continue; n++; const st=[i0]; lab[i0]=n; let cnt=0,x0=w,y0=h,x1=-1,y1=-1;
       while(st.length){ const i=st.pop(), x=i%w, y=(i-x)/w; cnt++; if(x<x0)x0=x; if(x>x1)x1=x; if(y<y0)y0=y; if(y>y1)y1=y;
         for(const j of [x>0?i-1:-1, x<w-1?i+1:-1, y>0?i-w:-1, y<h-1?i+w:-1]) if(j>=0 && m[j] && !lab[j]){ lab[j]=n; st.push(j); } }
-      const bw=x1-x0+1, bh=y1-y0+1, A=bw*bh; if(cnt<0.03*N || A>0.7*N || x0<2 || y0<2 || x1>w-3 || y1>h-3 || cnt<0.3*A) continue; /* the mat colour may be under half the picture when the design is large (Kyriad's K) */
+      const bw=x1-x0+1, bh=y1-y0+1, A=bw*bh; const touchE=(x0<2)+(y0<2)+(x1>w-3)+(y1>h-3), mlab0=matLab && de2000(rgbToLab(R,G,B),matLab)<15;
+      /* an approval sheet with the design in a band of the mat colour across its top (Jazzy 5191522: black band, sheet details below) may touch the edges */
+      if(cnt<0.03*N || A>0.7*N || (touchE && !(mlab0 && touchE<=3 && y1<h-3)) || cnt<0.3*A) continue; /* the mat colour may be under half the picture when the design is large (Kyriad's K) */
       /* the order's mat colour itself is enough, whatever the shape (Duplex 5189727: a screenshot of a phone screenshot, the logo
          on the black phone screen, mat 108 Black; "design missing") */
       const inMat= matLab && de2000(rgbToLab(R,G,B),matLab)<15; if(cnt<0.5*A && !(Math.abs(Math.log((bw/bh)/ar))<=Math.log(1.18))) continue;
@@ -2014,7 +2016,10 @@ function matMock(img){ const w0=img.naturalWidth||img.width, h0=img.naturalHeigh
       /* matched on colour alone, the rectangle must hold nearly all of the artwork (a screenshot: only small UI text outside);
          a dark bar inside a logo on a dark-mat order is not a screen (Le Comptoir, Vossia, GT Solutions) */
       const aspOk=Math.abs(Math.log((bw/bh)/ar))<=Math.log(1.18);
-      if(!aspOk){ let inside=0; for(let y=y0;y<=y1;y++) for(let x=x0;x<=x1;x++){ const i=(y*w+x)*4; if(lab[y*w+x]===n || d[i+3]<128) continue; inside++; } let out2=0; for(let y=0;y<h;y++) for(let x=0;x<w;x++){ if(x>=x0&&x<=x1&&y>=y0&&y<=y1) continue; const i=(y*w+x)*4; if(d[i+3]<128 || m[y*w+x]) continue; if(d[i]<200||d[i+1]<200||d[i+2]<200) out2++; }
+      if(!aspOk && touchE){ /* the band case: below it the sheet is mostly paper (details, thumbnails, signature) */
+        let pp=0,pn=0; for(let y=y1+1;y<h;y++) for(let x=0;x<w;x++){ const i=(y*w+x)*4; pn++; if(d[i]>215&&d[i+1]>215&&d[i+2]>215) pp++; } /* white paper (the band itself is the commonest colour) */
+        if(!pn || pp<0.6*pn || bh<0.3*h) continue; }
+      else if(!aspOk){ let inside=0; for(let y=y0;y<=y1;y++) for(let x=x0;x<=x1;x++){ const i=(y*w+x)*4; if(lab[y*w+x]===n || d[i+3]<128) continue; inside++; } let out2=0; for(let y=0;y<h;y++) for(let x=0;x<w;x++){ if(x>=x0&&x<=x1&&y>=y0&&y<=y1) continue; const i=(y*w+x)*4; if(d[i+3]<128 || m[y*w+x]) continue; if(d[i]<200||d[i+1]<200||d[i+2]<200) out2++; }
         /* the rest of the same screen colour outside (the black phone screen below the logo band) is not other artwork */
         if(inside<0.01*N || out2>0.6*inside) continue; }
       if(!best || A>best.A){ best={A,x:x0/sc,y:y0/sc,w:bw/sc,h:bh/sc,full:aspOk};
@@ -2039,9 +2044,35 @@ function matMock(img){ const w0=img.naturalWidth||img.width, h0=img.naturalHeigh
   /* a phone screen (tall): its status bar and navigation bar are not part of the design */
   if(r.h>1.4*r.w){ const t=Math.round(0.08*r.h); r={x:r.x,y:r.y+t,w:r.w,h:r.h-2*t,full:false}; }
   return r; }
+/* Set the order's added text above or below the artwork, in a plain sans, in the artwork's own ink (so it takes the logo's yarn) or in the
+   yarn named for it. Sizes follow the designers (TUVI 5191479: cap height about an eighth of the emblem, no wider than 1.4 times it). */
+function addTextArt(img){ const w=img.naturalWidth||img.width, h=img.naturalHeight||img.height; if(!w||!h) return null;
+  const c=document.createElement("canvas"); c.width=w; c.height=h; const g=c.getContext("2d",{willReadFrequently:true}); g.drawImage(img,0,0); const d=g.getImageData(0,0,w,h).data;
+  let tr=0,ed=0; const eh=new Map(); const ek=i=>(d[i]>>4)<<8|(d[i+1]>>4)<<4|(d[i+2]>>4);
+  const edge=(x,y)=>{ const i=(y*w+x)*4; ed++; if(d[i+3]<128){ tr++; return; } const k=ek(i); eh.set(k,(eh.get(k)||0)+1); };
+  for(let x=0;x<w;x++){ edge(x,0); edge(x,h-1); } for(let y=0;y<h;y++){ edge(0,y); edge(w-1,y); }
+  const transp=tr>0.4*ed, bk= transp? -1 : [...eh.entries()].sort((a,b)=>b[1]-a[1])[0][0], bR=((bk>>8)&15)*16+8, bG=((bk>>4)&15)*16+8, bB=(bk&15)*16+8;
+  const isBg=i=> d[i+3]<128 || (!transp && Math.abs(d[i]-bR)+Math.abs(d[i+1]-bG)+Math.abs(d[i+2]-bB)<=60);
+  let x0=w,y0=h,x1=-1,y1=-1; const ink=new Map();
+  for(let y=0;y<h;y++) for(let x=0;x<w;x++){ const i=(y*w+x)*4; if(isBg(i)) continue; if(x<x0)x0=x; if(x>x1)x1=x; if(y<y0)y0=y; if(y>y1)y1=y; const k=ek(i); ink.set(k,(ink.get(k)||0)+1); }
+  if(x1<x0) return null; const lw=x1-x0+1, lh=y1-y0+1, ik=[...ink.entries()].sort((a,b)=>b[1]-a[1])[0][0];
+  const inkCss="rgb("+(((ik>>8)&15)*16+8)+","+(((ik>>4)&15)*16+8)+","+((ik&15)*16+8)+")";
+  const lines=S.addText.map(a=>{ let col=inkCss; if(a.yarn){ const y=YARNS[pal()].find(v=>String(v.label).toUpperCase().startsWith(a.yarn+" ")); if(y&&y.hex) col=y.hex; }
+    const fam=(a.font? '"'+a.font+'", ':"")+'Arial, "Helvetica Neue", Helvetica, "Liberation Sans", sans-serif', wt=a.font? "" : "bold ";
+    g.font=wt+"100px "+fam; const m=g.measureText(a.t), capH=g.measureText("H").actualBoundingBoxAscent||71.6; let fs=100*0.125*lh/capH; fs=Math.min(fs,100*1.4*lw/Math.max(1,m.width));
+    return {a,col,font:wt+fs.toFixed(1)+"px "+fam,fs,tw:m.width*fs/100,asc:(m.actualBoundingBoxAscent||72)*fs/100,desc:(m.actualBoundingBoxDescent||15)*fs/100}; });
+  const gap=0.1*lh, above=lines.filter(l=>l.a.pos==="above"), below=lines.filter(l=>l.a.pos!=="above");
+  const hA=above.reduce((s,l)=>s+l.asc+l.desc+gap,0), hB=below.reduce((s,l)=>s+l.asc+l.desc+gap,0), W=Math.ceil(Math.max(lw,...lines.map(l=>l.tw))+0.1*lw), pad=Math.round(0.05*lh);
+  const H=Math.ceil(lh+hA+hB+2*pad), o=document.createElement("canvas"); o.width=W; o.height=H; const q=o.getContext("2d");
+  if(!transp){ q.fillStyle="rgb("+bR+","+bG+","+bB+")"; q.fillRect(0,0,W,H); }
+  q.drawImage(c,x0,y0,lw,lh,Math.round((W-lw)/2),Math.round(pad+hA),lw,lh); q.textAlign="center"; q.textBaseline="alphabetic";
+  let y=pad; for(const l of above){ q.font=l.font; q.fillStyle=l.col; q.fillText(l.a.t,W/2,y+l.asc); y+=l.asc+l.desc+gap; }
+  y=pad+hA+lh+gap; for(const l of below){ q.font=l.font; q.fillStyle=l.col; q.fillText(l.a.t,W/2,y+l.asc); y+=l.asc+l.desc+gap; }
+  return o; }
 function ingest(img,name,info){
   if(!S.cropSrc && window.LETTERBOX!==false){ const lb=letterbox(img); if(lb){ const c=document.createElement("canvas"); c.width=lb.w; c.height=lb.h; c.getContext("2d").drawImage(img,lb.x,lb.y,lb.w,lb.h,0,0,lb.w,lb.h); img=c; info+=" · screenshot bars cropped away"; } }
   S.matMockCrop=false; S.matMockFull=false; if(!S.cropSrc && window.MAT_MOCK!==false){ const mm=matMock(img); if(mm){ const c=document.createElement("canvas"); c.width=mm.w; c.height=mm.h; c.getContext("2d").drawImage(img,mm.x,mm.y,mm.w,mm.h,0,0,mm.w,mm.h); img=c; info+=" · only the mat drawn on the sheet is used"; S.matMockCrop=true; S.matMockFull=!!mm.full; } }
+  if(S.addText && !S.addTextHave && !S.cropSrc){ const at=addTextArt(img); if(at){ img=at; info+=" · text added: "+S.addText.map(a=>"\u201c"+a.t+"\u201d").join(", "); } }
   if(S.stackReq && !S.cropSrc){ const st=stackEmblem(img); if(st){ img=st; info+=" · emblem placed above the text"; } }
   let w=img.naturalWidth||img.width, h=img.naturalHeight||img.height;
   if(!w||!h){ w=1000; h=500; }
@@ -2536,6 +2567,15 @@ function evenStrokes(m,w,h,rMin){
           if(pass===0){ if(P2&&P4&&P6) continue; if(P4&&P6&&P8) continue; } else { if(P2&&P4&&P8) continue; if(P2&&P6&&P8) continue; }
           del.push(i); }
         if(del.length){ changed=true; for(const i of del) sk[i]=0; } } }
+    /* prune short side branches of the centre line: thinning runs a spur out to each corner of a slanted cut end, and the round pen
+       drawn along it put a knob on both ends of the Elis "s" (5191434) */
+    if(window.SPUR_PRUNE!==false) for(let rep=0;rep<2;rep++){ const nb=j=>sk[j-BW-1]+sk[j-BW]+sk[j-BW+1]+sk[j-1]+sk[j+1]+sk[j+BW-1]+sk[j+BW]+sk[j+BW+1]; const cut=[];
+      for(let y=1;y<BH-1;y++) for(let x=1;x<BW-1;x++){ const i0=y*BW+x; if(!sk[i0] || nb(i0)!==1) continue;
+        const path=[i0], seen=new Set([i0]); let cur=i0, hit=false;
+        while(path.length<=2*R+2){ let nx=-1,cnt=0; for(const o of [-BW-1,-BW,-BW+1,-1,1,BW-1,BW,BW+1]){ const j=cur+o; if(j<0||j>=BW*BH||!sk[j]||seen.has(j)) continue; cnt++; nx=j; }
+          if(cnt!==1){ break; } if(nb(nx)>=3){ hit=true; break; } path.push(nx); seen.add(nx); cur=nx; }
+        if(hit && path.length<=1.5*R+1) cut.push(...path); }
+      if(!cut.length) break; for(const j of cut) sk[j]=0; }
     // draw the centre line back at one width, then soften the edge (blur and threshold) so it comes out smooth
     const out=new Float32Array(BW*BH), Ri=Math.ceil(R), R2=R*R, disc=[]; for(let dy=-Ri;dy<=Ri;dy++) for(let dx=-Ri;dx<=Ri;dx++) if(dx*dx+dy*dy<=R2) disc.push(dy*BW+dx);
     for(let y=0;y<BH;y++) for(let x=0;x<BW;x++){ const i=y*BW+x; if(!sk[i]) continue; if(x<Ri||y<Ri||x>=BW-Ri||y>=BH-Ri){ for(let dy=-Ri;dy<=Ri;dy++) for(let dx=-Ri;dx<=Ri;dx++){ if(dx*dx+dy*dy>R2) continue; const X=x+dx,Y=y+dy; if(X>=0&&Y>=0&&X<BW&&Y<BH) out[Y*BW+X]=1; } } else for(const d of disc) out[i+d]=1; }
@@ -2554,7 +2594,10 @@ function evenStrokes(m,w,h,rMin){
       for(let j=0;j<BW*BH;j++){ if(!keepOld[j]) continue; const x=j%BW; for(const q of [x>0?j-1:-1,x<BW-1?j+1:-1,j-BW,j+BW]) if(q>=0&&q<BW*BH&&a[q]>=0.5){ touch[kc.lab[j]]=1; break; } }
       const grow=new Uint8Array(BW*BH); for(let j=0;j<BW*BH;j++) if(keepOld[j]&&!touch[kc.lab[j]]) grow[j]=1;
       for(let it=0;it<4;it++){ const add=[]; for(let y=Y0+1;y<Y1;y++) for(let x=X0+1;x<X1;x++){ const j=(y-Y0)*BW+(x-X0); if(grow[j]||keepOld[j]||cc.lab[y*w+x]!==k) continue; if(grow[j-1]||grow[j+1]||grow[j-BW]||grow[j+BW]) add.push(j); } for(const j of add){ grow[j]=1; keepOld[j]=1; } } }
-    for(let y=Y0;y<=Y1;y++) for(let x=X0;x<=X1;x++){ const i=y*w+x, j=(y-Y0)*BW+(x-X0); const old=cc.lab[i]===k; if(old) m[i]=0; if(a[j]>=0.5 || keepOld[j]) m[i]=1; }
+    /* the new line may smooth ripples and reach the minimum width, but never bulge past the old shape by more than that
+       (the round pen past the slanted ends of the Elis "s", 5191434) */
+    let outD=null, lim=1e9; if(window.SPUR_PRUNE!==false){ const inv=new Uint8Array(BW*BH); for(let y=Y0;y<=Y1;y++) for(let x=X0;x<=X1;x++){ const j=(y-Y0)*BW+(x-X0); if(cc.lab[y*w+x]!==k) inv[j]=1; } outD=chamfer(inv,BW,BH); lim=(R-med)+Math.max(1.5,0.3*R); }
+    for(let y=Y0;y<=Y1;y++) for(let x=X0;x<=X1;x++){ const i=y*w+x, j=(y-Y0)*BW+(x-X0); const old=cc.lab[i]===k; if(old) m[i]=0; if((a[j]>=0.5 && (!outD || outD[j]<=lim)) || keepOld[j]) m[i]=1; }
     done++; }
   return done;
 }
@@ -3045,6 +3088,14 @@ function doTrace(){
   /* v47: only lines too small to tuft at all. J&H 5186515 "INDEPENDENT VEHICLE SPECIALIST" (10 mm) was dropped and the designer
      called it missing; the Mason designer had dropped a 16 mm line. A missing line is the worse fault, so keep from 8 mm up. */
   /* unless the customer allows it: "If the small text is not visible, please remove it" (TruckFix 5166203) -> lines under 24 mm go */
+  /* grain: a logo photographed on a textured page (Gemma Atkin 5191445: white script on grey felt) leaves dozens of specks of a few
+     source pixels around the strokes; the designer's lines are clean. Many such specks = texture: drop them all. */
+  S.grainDropped=0; if(!S.keepThin && !S.keepAll && window.GRAIN_DROP!==false){ const up=Math.max(1,S.upscale||1), maxA=Math.max(6,10*up*up);
+    for(const m of own){ const cc=components(w,h,i=>m[i]===1,()=>true), tiny=[]; for(let q=1;q<=cc.n;q++) if(cc.size[q]<=maxA && Math.max(cc.x1[q]-cc.x0[q],cc.y1[q]-cc.y0[q])<=4*up) tiny.push(q);
+      if(tiny.length>=400 && tiny.length>=0.5*cc.n){ /* only real texture: a JPEG's few dozen specks can include a comma (KRAPEtrans 5190801) */ const kill=new Uint8Array(cc.n+1); for(const q of tiny) kill[q]=1; for(let i=0;i<w*h;i++) if(m[i] && kill[cc.lab[i]]) m[i]=0; S.grainDropped+=tiny.length;
+        /* the grain also sits on the strokes' edges as hairs: open the mask by one pixel, then drop the specks that leaves */
+        const op=morph(morph(m,w,h,false,1),w,h,true,1); for(let i=0;i<w*h;i++) m[i]=m[i]&&op[i]?1:0;
+        const c2=components(w,h,i=>m[i]===1,()=>true), k2=new Uint8Array(c2.n+1); for(let q=1;q<=c2.n;q++) if(c2.size[q]<=maxA) k2[q]=1; for(let i=0;i<w*h;i++) if(m[i] && k2[c2.lab[i]]) m[i]=0; } } }
   const TINY_MM= S.dropSmallOk? 24 : 8; S.tinyDropped=null;
   if(!S.keepThin && window.TINY_DROP!==false){ const any=new Uint8Array(w*h); for(const m of own) for(let i=0;i<w*h;i++) if(m[i]) any[i]=1;
     const cc=components(w,h,i=>any[i]===1,()=>true), items=[]; for(let q=1;q<=cc.n;q++){ const hh=cc.y1[q]-cc.y0[q]+1; if(cc.size[q]>=6 && hh>=3) items.push({q,x0:cc.x0[q],x1:cc.x1[q],y0:cc.y0[q],y1:cc.y1[q],h:hh,cy:(cc.y0[q]+cc.y1[q])/2}); }
@@ -3595,7 +3646,11 @@ async function artScore(blob){
        "clean" and beat the 1920 px photo inside the PDF (Paradiso 5185868) */
     if(bx1-bx0>8 && by1-by0>8 && (bx1-bx0+1)*(by1-by0+1)<0.85*cw*ch){ const ih=new Map(); let inn=0; for(let y=by0;y<=by1;y++) for(let x=bx0;x<=bx1;x++){ const i=(y*cw+x)*4; if(d[i+3]<128) continue; inn++; const k=key(i); ih.set(k,(ih.get(k)||0)+1); }
       if(inn>64){ const fi=[...ih.values()].sort((a,b)=>b-a).slice(0,6).reduce((a,b)=>a+b,0)/inn; if(fi<flat) flat=fi; } }
-    return {w,h,flat,surs,logoW:Math.round(lw),logoH:Math.round(lh),score: (flat>=0.75?100:0) + 3*Math.log2(Math.min(logoPx,6e6)+1) + 8*flat - 200*blank}; } /* a clean logo file always beats a photo-like one; among clean files the most logo pixels wins (Azahara 5169106: thin cream text on transparent measures 0.78 flat, its mat mock-up 0.98) */
+    /* rows of content (text lines and the logo), for an order that asks for added text: a file that already has the extra lines is the one (Elis 5191434) */
+    let rows=0; { const lk=surs.length? surs[surs.length-1] : null, bgk= lk? ((lk[0]>>4)<<8|(lk[1]>>4)<<4|(lk[2]>>4)) : (transparent? -1 : [...hist.entries()].sort((a,b)=>b[1]-a[1])[0][0]);
+      let inRow=false, gap=9; for(let y=by0;y<=by1;y++){ let has=0; for(let x=bx0;x<=bx1;x++){ const i=(y*cw+x)*4; if(d[i+3]<128) continue; const k=key(i); if(bgk>=0 && Math.abs((k>>8)-(bgk>>8))<=1 && Math.abs(((k>>4)&15)-((bgk>>4)&15))<=1 && Math.abs((k&15)-(bgk&15))<=1) continue; has++; }
+        if(has>0){ if(!inRow && gap>=2) rows++; inRow=true; gap=0; } else { inRow=false; gap++; } } }
+    return {w,h,flat,surs,logoW:Math.round(lw),logoH:Math.round(lh),rows,score: (flat>=0.75?100:0) + 3*Math.log2(Math.min(logoPx,6e6)+1) + 8*flat - 200*blank}; } /* a clean logo file always beats a photo-like one; among clean files the most logo pixels wins (Azahara 5169106: thin cream text on transparent measures 0.78 flat, its mat mock-up 0.98) */
   catch(e){ return {w:0,h:0,flat:0,score:-1}; } }
 async function useOrder(o){
   lookupMsg(o.fieldsGuessed? "Some fields are blank on the portal page: check size and colours below." : ""); $("lookupNo").value=o.number;
@@ -3632,7 +3687,9 @@ async function useOrder(o){
        (Elan Hair 5189476: all on black, black mat) */
     { const my=S.bgOrder&&yarnBy(pal(),S.bgOrder), L=c=>rgbToLab(c[0],c[1],c[2]), onMat=sc=>!!(my && sc.surs && sc.surs.some(c=>de2000(L(c),my.lab)<12));
       if(my && cands.some(c=>c.sc.surs && c.sc.surs.length && !onMat(c.sc))) for(const c of cands) if(onMat(c.sc)) c.sc.score-=8; /* the other file must show a page of another colour, not just none */
-      for(const c of cands) if(c.sc.score>bs){ bs=c.sc.score; best=c; } }
+      /* added text asked for: prefer a file with more rows than the others (the customer's own layout with the text already in it) */
+      if(S.addText && cands.length>1){ const mn=Math.min(...cands.map(c=>c.sc.rows||0)); for(const c of cands) if((c.sc.rows||0)>=mn+S.addText.length && c.sc.flat>=0.75){ c.sc.score+=40; c.hasText=true; } }
+      for(const c of cands) if(c.sc.score>bs){ bs=c.sc.score; best=c; } if(best && best.hasText) S.addTextHave=true; }
     /* Designer's Choice with the customer's own template (Geiss 5186605 vorlage.png: anthracite mat): the template's mat colour is the mat */
     if(best && tpl && tpl!==best.b && !S.bgOrder){ try{ S.tplMat=await dominantLab(tpl); }catch(e){} }
     busy(null); if(best){ lookupMsg(pool.length+" artwork files: using "+best.x.name+" (logo "+best.sc.logoW+" × "+best.sc.logoH+" px, "+(best.sc.flat>=0.75?"clean logo":"photo-like")+"). Use Load to pick another."); await loadFromBlob(best.b, best.x===(pdfPic&&pdfPic.x)? best.x.name.replace(/\.pdf$/i,".png") : best.x.name); return; } }
@@ -3923,6 +3980,16 @@ function readSpecial(p,sp){
     if(m){ res.bigger=1+(+m[1])/100; res.notes.push("Logo "+m[1]+"% bigger (from instructions)."); } }
   // "I would like the symbol above in a larger size ... the text should be below" (Alingsåshem 5169405): stack the emblem over the text
   if(/\b(symbol|symbole|s[ií]mbolo|simbolo|symbolen|icon|icono|emblem|embl[eè]me|logo|logotipo|bild|picture|image)\b[^.]{0,40}\b(above|on top|over the text|au-dessus|en haut|encima|arriba|sopra|oben|ovanf[öo]r|ovanp[åa]|boven)\b/.test(t) || /\b(text|texte|texto|testo|schrift|texten|tekst)\b[^.]{0,40}\b(below|underneath|under|beneath|en dessous|au-dessous|debajo|abajo|sotto|unten|nedanf[öo]r|under|onder)\b/.test(t)){ res.stack=true; res.notes.push("Emblem placed above the text, larger (from instructions)."); }
+  /* text to add to the artwork (TUVI 5191479: 'Compass in the centre with the following text below it in a basic font "Welcome To TUVI"';
+     Elis 5191434: the portal's 'Added text information: Text: "Bienvenue à" Font: Arial Color: 405 Icy Grey Text: "Limousin" ...') */
+  { const Q="[\"\u201c\u201d\u00ab\u00bb]", NQ="[^\"\u201c\u201d\u00ab\u00bb]", add=[];
+    const re=new RegExp("\\bText:\\s*"+Q+"("+NQ+"{1,60})"+Q+"((?:(?!\\bText:).){0,90})","gi"); let m;
+    while((m=re.exec(sp))){ const f=m[2].match(/Font:\s*([A-Za-z][\w \-]{1,30}?)\s*(?=Colou?r:|$)/i), c=m[2].match(/Colou?r:\s*([A-Z]?\d{2,3})\b/i); add.push({t:m[1].trim(),font:f?f[1].trim():null,yarn:c?c[1].toUpperCase():null,pos:null}); }
+    if(!add.length){ const r2=new RegExp("\\b(?:text|texte|tekst|texto|testo|schrift)\\b[^.\"\u201c\u00ab]{0,50}?\\b(below|under|underneath|beneath|above|on top|over|en dessous|au-dessus|onder|boven|unter|über|debajo|encima)\\b[^\"\u201c\u00ab]{0,60}"+Q+"("+NQ+"{2,60})"+Q,"i"), m2=sp.match(r2);
+      if(m2) add.push({t:m2[2].trim(),font:/basic|simple|plain|standard/i.test(sp)?null:null,yarn:null,pos:/below|under|beneath|dessous|onder|unter|debajo/i.test(m2[1])?"below":"above"}); }
+    if(add.length){ if(add.length===2 && !add[0].pos){ add[0].pos="above"; add[1].pos="below"; } for(const a of add) if(!a.pos) a.pos="below";
+      res.addText=add; if(res.stack && !/\b(symbol|icon|emblem|logo|picture|image)\b[^.]{0,40}\b(above|on top)\b/i.test(t)){ res.stack=false; res.notes=res.notes.filter(n=>!/^Emblem placed above/.test(n)); }
+      res.notes.push("Text to add: "+add.map(a=>"\u201c"+a.t+"\u201d "+a.pos+(a.yarn?" in "+a.yarn:"")).join(", ")+". Added in a plain sans if the artwork does not already have it: check the font."); } }
   if(/toute la (dimension|surface|largeur|taille)|tout le tapis|full (size|width|mat)|whole (mat|size)|entire mat|fill the (whole|mat|entire)|ganze[nr]? (matte|fläche|breite)|gesamte|todo el (tapete|felpudo|ancho)|tutta la (superficie|dimensione)|as much (of the )?(surface|space|area)|stretch it|as large as possible|as big as possible|so gro(ß|ss) wie m(ö|o)glich|lo m(á|a)s grande posible/.test(t)){ res.fill=true; res.notes.push("Logo enlarged to fill the mat (from instructions)."); }
   // "Ta bort 'Nära' och sträcket" (remove Nära and the dash): parts to take out by hand (ICA 5159135)
   if(/\b(remove|delete|leave out|take out|ta bort|entfern\w*|weglassen|supprim\w*|enlev\w*|retir\w*|quit\w*|elimin\w*|verwijder\w*|weghal\w*|rimuov\w*|togli\w*|fjern\w*|poista\w*|usuń\w*)\b/.test(t) && !/(do not|don't|dont|please don't|ne pas|nicht|no)\s+(remove|delete|supprim|entfern|quit|elimin|rimuov)/.test(t)){
@@ -3963,7 +4030,7 @@ function fillFromOrder(txt){
   const num=v=>parseFloat(String(v).replace(",","."));
   const done=[], missed=[];
   // every order starts from a clean slate
-  S.edgeCm=null; S.alignX=null; S.alignY=null; S.fill=false; S.stackReq=false; S.removeWord=null; S.replaceWith=null; S.logoCm=null; S.frameLine=false; S.roundBadge=null; S.tplMat=null; S.dropSmallOk=/\b(small|smaller|tiny|little|kleine?n?|petits?|petites?|peque[ñn][oa]s?|piccol[oi])\s+(text|texts|lettering|writing|schrift|texte?s?|letras|testo|line)\b[^.]{0,80}\b(remove|delete|leave out|omit|entfernen|weglassen|supprimer|enlever|quitar|eliminar|togliere)|\b(remove|delete|leave out|omit|entfernen|weglassen|supprimer|enlever|quitar|eliminar|togliere)\b[^.]{0,30}\b(small|smaller|tiny|kleine?n?|petits?|petites?|peque[ñn][oa]s?|piccol[oi])\s+(text|lettering|writing|schrift|texte?s?|letras|testo)/i.test(txt||""); S.bigger=1; S.textYarn=null; S.logoWord=null; S.colourMap=[]; S.innerPanel=null; S.bgLocked=false; S.bgSrc=null; S.bgOrder=null; S.photoReq=false; S.photoUser=false; S.logoSet=[]; S.logoYarn="auto"; S.photo=false; S.keepAll=false; S.orderNotes=[]; S.corner="square"; $("corner").value="square";
+  S.edgeCm=null; S.alignX=null; S.alignY=null; S.fill=false; S.stackReq=false; S.addText=null; S.addTextHave=false; S.removeWord=null; S.replaceWith=null; S.logoCm=null; S.frameLine=false; S.roundBadge=null; S.tplMat=null; S.dropSmallOk=/\b(small|smaller|tiny|little|kleine?n?|petits?|petites?|peque[ñn][oa]s?|piccol[oi])\s+(text|texts|lettering|writing|schrift|texte?s?|letras|testo|line)\b[^.]{0,80}\b(remove|delete|leave out|omit|entfernen|weglassen|supprimer|enlever|quitar|eliminar|togliere)|\b(remove|delete|leave out|omit|entfernen|weglassen|supprimer|enlever|quitar|eliminar|togliere)\b[^.]{0,30}\b(small|smaller|tiny|kleine?n?|petits?|petites?|peque[ñn][oa]s?|piccol[oi])\s+(text|lettering|writing|schrift|texte?s?|letras|testo)/i.test(txt||""); S.bigger=1; S.textYarn=null; S.logoWord=null; S.colourMap=[]; S.innerPanel=null; S.bgLocked=false; S.bgSrc=null; S.bgOrder=null; S.photoReq=false; S.photoUser=false; S.logoSet=[]; S.logoYarn="auto"; S.photo=false; S.keepAll=false; S.orderNotes=[]; S.corner="square"; $("corner").value="square";
   S.minDetail=3; $("minDetail").value=3; const ph0=$("photoMode"); if(ph0) ph0.checked=false;
   const id=(txt.match(/Design Number\s*:?\s*(\d{4,})/i)||txt.match(/Design Number[\s\S]{0,60}?\b(\d{6,8})\b/i)||[])[1]; if(id){ S.id=id; $("designId").value=id; done.push("design "+id); } else missed.push("design ID");
   const prod=(txt.match(/^[ \t]*\d+\s*-\s*(.*(?:impression|colou?r\s*star|promo|scrape).*)$/im)||[])[1]||"";
@@ -3997,7 +4064,7 @@ function fillFromOrder(txt){
     if(set.length===1){ S.logoYarn=set[0]; S.logoSet=[]; } else if(set.length>1){ S.logoSet=set; S.logoYarn="set"; }
     notes.push("logo "+set.join(" + ")+" (from instructions)"); }
   if(SP.edgeCm) S.edgeCm=SP.edgeCm;
-  S.alignX=SP.alignX; S.alignY=SP.alignY; S.fill=SP.fill; S.stackReq=!!SP.stack; S.removeWord=SP.removeWord||null; S.replaceWith=SP.replaceWith||null; S.logoCm=SP.logoCm||null; S.frameLine=!!SP.frameLine; S.bigger=SP.bigger||1; S.textYarn=SP.textYarn? SP.textYarn.label : null; S.logoWord=SP.logoWord; S.colourMap=SP.colourMap; if(SP.logoWord){ S.orderLogo=true; notes.push("logo "+SP.logoWord); } if(SP.fill) notes.push("logo fills the mat"); if(SP.logo.length) S.orderLogo=true; if(SP.alignX||SP.alignY) notes.push("logo "+[SP.alignY,SP.alignX].filter(Boolean).join(" "));
+  S.alignX=SP.alignX; S.alignY=SP.alignY; S.fill=SP.fill; S.stackReq=!!SP.stack; S.addText=SP.addText||null; S.removeWord=SP.removeWord||null; S.replaceWith=SP.replaceWith||null; S.logoCm=SP.logoCm||null; S.frameLine=!!SP.frameLine; S.bigger=SP.bigger||1; S.textYarn=SP.textYarn? SP.textYarn.label : null; S.logoWord=SP.logoWord; S.colourMap=SP.colourMap; if(SP.logoWord){ S.orderLogo=true; notes.push("logo "+SP.logoWord); } if(SP.fill) notes.push("logo fills the mat"); if(SP.logo.length) S.orderLogo=true; if(SP.alignX||SP.alignY) notes.push("logo "+[SP.alignY,SP.alignX].filter(Boolean).join(" "));
   if(SP.shape){ S.corner=SP.shape; $("corner").value=SP.shape; notes.push(SP.shape+" mat"); }
   if(SP.photo){ S.photoReq=true; notes.push("photo-realistic artwork requested"); }
   if(SP.keepAll){ S.keepAll=true; S.minDetail=1; $("minDetail").value=1; notes.push("keep all small details"); }
