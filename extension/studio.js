@@ -283,7 +283,15 @@ function matMock(img){ const w0=img.naturalWidth||img.width, h0=img.naturalHeigh
         for(const j of [x>0?i-1:-1, x<w-1?i+1:-1, y>0?i-w:-1, y<h-1?i+w:-1]) if(j>=0 && m[j] && !lab[j]){ lab[j]=n; st.push(j); } }
       const bw=x1-x0+1, bh=y1-y0+1, A=bw*bh; const touchE=(x0<2)+(y0<2)+(x1>w-3)+(y1>h-3), mlab0=matLab && de2000(rgbToLab(R,G,B),matLab)<15;
       /* an approval sheet with the design in a band of the mat colour across its top (Jazzy 5191522: black band, sheet details below) may touch the edges */
-      if(cnt<0.03*N || A>0.7*N || (touchE && !(mlab0 && touchE<=3 && y1<h-3)) || cnt<0.3*A) continue; /* the mat colour may be under half the picture when the design is large (Kyriad's K) */
+      /* a photo of the whole mat (Het Strijkpaleis 5192163: the pink mat inside its black rubber edge fills the screenshot) is more than 70% mat colour */
+      let wholeMat= mlab0 && !touchE && Math.abs(Math.log((bw/bh)/ar))<=Math.log(1.12) && x0<=0.08*w && y0<=0.08*h && w-1-x1<=0.08*w && h-1-y1<=0.08*h;
+      if(wholeMat){ /* the rim round it is the rubber edge: one even colour, not the mat's, on all four sides (Sauna X 5188114: a black box inside the logo is not a mat photo) */
+        const rh=new Map(); let rn=0; for(let y=0;y<h;y++) for(let x=0;x<w;x++){ if(x>=x0&&x<=x1&&y>=y0&&y<=y1) continue; const i=(y*w+x)*4; if(d[i+3]<128) continue; rn++; const k=(d[i]>>5)<<6|(d[i+1]>>5)<<3|(d[i+2]>>5); rh.set(k,(rh.get(k)||0)+1); }
+        const top=[...rh.entries()].sort((a,b)=>b[1]-a[1])[0]; if(!rn || !top) wholeMat=false;
+        else { const k=top[0], TR=((k>>6)&7)*32+16, TG=((k>>3)&7)*32+16, TB=(k&7)*32+16; let near=0;
+          for(let y=0;y<h;y++) for(let x=0;x<w;x++){ if(x>=x0&&x<=x1&&y>=y0&&y<=y1) continue; const i=(y*w+x)*4; if(d[i+3]>=128 && Math.abs(d[i]-TR)+Math.abs(d[i+1]-TG)+Math.abs(d[i+2]-TB)<=70) near++; }
+          if(near<0.8*rn) wholeMat=false; } }
+      if(cnt<0.03*N || (A>0.7*N && !wholeMat) || A>0.97*N || (touchE && !(mlab0 && touchE<=3 && y1<h-3)) || cnt<0.3*A) continue; /* the mat colour may be under half the picture when the design is large (Kyriad's K) */
       /* the order's mat colour itself is enough, whatever the shape (Duplex 5189727: a screenshot of a phone screenshot, the logo
          on the black phone screen, mat 108 Black; "design missing") */
       const inMat= matLab && de2000(rgbToLab(R,G,B),matLab)<15; if(cnt<0.5*A && !(Math.abs(Math.log((bw/bh)/ar))<=Math.log(1.18))) continue;
@@ -291,7 +299,7 @@ function matMock(img){ const w0=img.naturalWidth||img.width, h0=img.naturalHeigh
       let per=0,pin=0; for(let x=x0;x<=x1;x++){ per+=2; pin+=(lab[y0*w+x]===n)+(lab[y1*w+x]===n); } for(let y=y0;y<=y1;y++){ per+=2; pin+=(lab[y*w+x0]===n)+(lab[y*w+x1]===n); }
       /* a design that runs to the edge of the mat picture (Kyriad 5188842: the light-blue K touches its left and bottom edges)
          breaks the rectangle's own colour along the edge; the edge is still all off the sheet's paper colour */
-      if(pin<0.85*per){ let off=0; for(let x=x0;x<=x1;x++) for(const y of [y0,y1]){ const i=(y*w+x)*4; if(Math.abs(d[i]-PR)+Math.abs(d[i+1]-PG)+Math.abs(d[i+2]-PB)>60) off++; }
+      if(pin<0.85*per && !(wholeMat && pin>=0.5*per)){ let off=0; for(let x=x0;x<=x1;x++) for(const y of [y0,y1]){ const i=(y*w+x)*4; if(Math.abs(d[i]-PR)+Math.abs(d[i+1]-PG)+Math.abs(d[i+2]-PB)>60) off++; }
         for(let y=y0;y<=y1;y++) for(const x of [x0,x1]){ const i=(y*w+x)*4; if(Math.abs(d[i]-PR)+Math.abs(d[i+1]-PG)+Math.abs(d[i+2]-PB)>60) off++; }
         if(pin<0.5*per || off<0.95*per) continue; }
       /* a sheet has other things on it (colour chart, text, title bar); a logo in a plain box on white has nothing outside */
@@ -312,7 +320,7 @@ function matMock(img){ const w0=img.naturalWidth||img.width, h0=img.naturalHeigh
           while(grew){ grew=false; for(let i=0;i<N;i++){ const L=lab[i]; if(!L||seen.has(L)) continue; const x=i%w, y=(i-x)/w; if(x<X0-2||x>X1+2) continue; if(y<Y0-0.04*h||y>Y1+0.04*h) continue;
               let a0=w,b0=h,a1=-1,b1=-1,cn=0; for(let j=0;j<N;j++) if(lab[j]===L){ const xx=j%w, yy=(j-xx)/w; cn++; if(xx<a0)a0=xx; if(xx>a1)a1=xx; if(yy<b0)b0=yy; if(yy>b1)b1=yy; }
               seen.add(L); if(cn<0.01*N || a0<X0-0.03*w || a1>X1+0.03*w) continue; X0=Math.min(X0,a0); Y0=Math.min(Y0,b0); X1=Math.max(X1,a1); Y1=Math.max(Y1,b1); grew=true; } }
-          best={A,x:X0/sc,y:Y0/sc,w:(X1-X0+1)/sc,h:(Y1-Y0+1)/sc}; } } } }
+          best={A,x:X0/sc,y:Y0/sc,w:(X1-X0+1)/sc,h:(Y1-Y0+1)/sc,full:wholeMat}; } } } }
   /* second pass: a solid block of anything that is not the paper, in the mat's proportions (Kyriad 5190842: the light-blue K cuts
      the blue mat picture into three pieces, so no one colour makes the rectangle) */
   if(!best){ const m=new Uint8Array(N); for(let i=0;i<N;i++) if(d[i*4+3]>=128 && Math.abs(d[i*4]-PR)+Math.abs(d[i*4+1]-PG)+Math.abs(d[i*4+2]-PB)>60) m[i]=1;
@@ -420,8 +428,13 @@ function analyze(){
     for(let t=0;t<200000;t++){ const p=Math.floor(rand()*N)*4; if(data[p+3]<128) continue; tried++; const l=rgbToLab(data[p],data[p+1],data[p+2]);
       let md=1e9; for(const c of cents){ const d=(l[0]-c.lab[0])**2+(l[1]-c.lab[1])**2+(l[2]-c.lab[2])**2; if(d<md) md=d; } if(md>900) far.push([l,md]); }
     if(cents.length>=2 && far.length>=Math.max(40,0.0015*tried)){
-      far.sort((a,b)=>b[1]-a[1]); const core=far.slice(0,Math.max(20,far.length>>1)).map(x=>x[0]);
+      far.sort((a,b)=>b[1]-a[1]); const half=Math.max(20,far.length>>1), core=far.slice(0,half).map(x=>x[0]);
       const add=mergeClose(kmeans(core,Math.min(4,core.length),rand),core.length).filter(c=>c.n>=Math.max(15,0.12*core.length) && (Math.hypot(c.lab[1],c.lab[2])>=23 || c.lab[0]<Math.min(...cents.map(o=>o.lab[0]))-10) && cents.every(o=>de2000(o.lab,c.lab)>=20)); // vivid only: greys and dull tints are edge blends — except a grey darker than every colour, which no blend can make (thin black tagline under a blue logo, Dreelside 5167302)
+      /* a vivid colour in the nearer half was never rescued (COPAINT 5192076: the light-blue part of the stripe, nearer to white than the
+         red and yellow parts); vivid pixels are not edge blur of black and white, so look at them on their own */
+      { const all=cents.concat(add), viv=far.slice(half).map(x=>x[0]).filter(l=>Math.hypot(l[1],l[2])>=30 && all.every(o=>de2000(o.lab,l)>=20));
+        if(cents.length<=2 && viv.length>=Math.max(30,0.01*far.length)){ const a2=mergeClose(kmeans(viv,Math.min(3,viv.length),rand),viv.length).filter(c=>c.n>=Math.max(15,0.2*viv.length) && Math.hypot(c.lab[1],c.lab[2])>=23 && all.every(o=>de2000(o.lab,c.lab)>=20));
+          if(a2.length){ add.push(...a2); core.push(...viv); } } }
       if(add.length){ cents=cents.concat(add.map(c=>Object.assign(c,{rescued:true}))); samples.push(...core); } } }
   const TR=255; S.dbg=[cents.map(c=>[labHex(c.lab),c.n,!!c.rescued])];
   let idx=assignPixels(data,N,cents);
@@ -1185,7 +1198,10 @@ function decideBg(){ const p=pal(); S.bgNote="";
     /* the same box on a transparent page (CK 5187428: red rounded box, "ilman taustaa" = without background; designer: plain
        black mat, red box, white CK). A full-bleed picture with no transparency still gives its colour to the mat. */
     if(isBlack && a && chromaOf(a.lab)>20 && S.work && (S.trN||0)>=0.005*S.work.w*S.work.h && !S.clusters.some(c=>c.bg && c!==a)){ a.panel=false; a.bg=false; S.bg=oy.label; S.bgNote="Coloured box on a transparent page kept as part of the logo on the order's "+oy.label+"."; return; }
-    if(isBlack && a && chromaOf(a.lab)>20 && a.lab[0]>25 && a.lab[0]<92){ S.bg=a.yarn; S.bgNote="Background "+a.yarn+" taken from the artwork (the order showed the default black)."; }
+    /* the customer filled in the logo colours as well (Flair Blinds 5192114: 108 Black, logo 308 Mid Grey + 140 White, photo of a green
+       sign): the black was chosen, not left as the default; the designer kept it */
+    const filled= S.orderLogo && a && ![...(S.logoSet||[]), S.logoYarn].some(l=>{ const y=l&&yarnBy(p,l); return y && de2000(y.lab,a.lab)<15; });
+    if(isBlack && a && !filled && chromaOf(a.lab)>20 && a.lab[0]>25 && a.lab[0]<92){ S.bg=a.yarn; S.bgNote="Background "+a.yarn+" taken from the artwork (the order showed the default black)."; }
     else S.bg=oy.label; return; }
   if(!a){ if(!S.bg || !yarnBy(p,S.bg)) S.bg=extremeYarn(p,true).label; return; }
   if(a.lab[0]>85 && chromaOf(a.lab)<10){ S.bg=extremeYarn(p,true).label; S.bgNote="Artwork on white: placed on "+S.bg+" (no background colour in the order)."; }
@@ -1512,6 +1528,8 @@ function layout(){
     else if(S.bigger && S.bigger!==1) k=Math.min(kMax, k*S.bigger);
     if(S.corner==="circle" && S.roundBadge) k=(Math.min(matW,matH)-2*bw)/Math.max(bb.w,bb.h); /* the badge's edge is the mat's edge */ }
   if(S.matMockFull && S.work && (!S.bigger||S.bigger===1) && !S.logoCm && bb.w===S.work.w) k=Math.min((matW-2*bw)/bb.w,(matH-2*bw)/bb.h);
+  /* a corner placement ("logo en haut à droite", Eiffage 5192060) means a small logo in that corner: the designer made it about 0.4 of the mat wide */
+  if(S.alignX && S.alignY && !S.logoCm && (!S.bigger||S.bigger===1) && !fillOn) k=Math.min(k, 0.42*matW/bb.w, 0.42*matH/bb.h);
   let cx=matW/2+S.dx/100*matW, cy=ccy+S.dy/100*matH;
   if(S.corner==="square"||S.corner==="rounded"){ const lw=bb.w*k, lh=bb.h*k, m0=off+margin;
     if(S.alignX==="left") cx=m0+lw/2+S.dx/100*matW; else if(S.alignX==="right") cx=matW-m0-lw/2+S.dx/100*matW;
@@ -2263,7 +2281,7 @@ function readSpecial(p,sp){
   { const m=t.match(/\b(?:bigger|larger|gr[öo]sser|größer|plus grand|m[áa]s grande|maior|pi[uù] grande|groter)\b[^.\d]{0,12}(\d{1,2})\s*%/) || t.match(/(\d{1,2})\s*%\s*(?:bigger|larger|gr[öo]sser|größer|plus grand|m[áa]s grande|maior|groter)/);
     if(m){ res.bigger=1+(+m[1])/100; res.notes.push("Logo "+m[1]+"% bigger (from instructions)."); } }
   // "I would like the symbol above in a larger size ... the text should be below" (Alingsåshem 5169405): stack the emblem over the text
-  if(/\b(symbol|symbole|s[ií]mbolo|simbolo|symbolen|icon|icono|emblem|embl[eè]me|logo|logotipo|bild|picture|image)\b[^.]{0,40}\b(above|on top|over the text|au-dessus|en haut|encima|arriba|sopra|oben|ovanf[öo]r|ovanp[åa]|boven)\b/.test(t) || /\b(text|texte|texto|testo|schrift|texten|tekst)\b[^.]{0,40}\b(below|underneath|under|beneath|en dessous|au-dessous|debajo|abajo|sotto|unten|nedanf[öo]r|under|onder)\b/.test(t)){ res.stack=true; res.notes.push("Emblem placed above the text, larger (from instructions)."); }
+  if(/\b(symbol|symbole|s[ií]mbolo|simbolo|symbolen|icon|icono|emblem|embl[eè]me|logo|logotipo|bild|picture|image)\b[^.]{0,40}\b(above|on top|over the text|au-dessus|en haut|encima|arriba|sopra|oben|ovanf[öo]r|ovanp[åa]|boven)\b/.test(t) && !(res.alignX && res.alignY) /* "logo en haut à droite du tapis" is a corner of the mat (Eiffage 5192060), not the emblem over the text */ || /\b(text|texte|texto|testo|schrift|texten|tekst)\b[^.]{0,40}\b(below|underneath|under|beneath|en dessous|au-dessous|debajo|abajo|sotto|unten|nedanf[öo]r|under|onder)\b/.test(t)){ res.stack=true; res.notes.push("Emblem placed above the text, larger (from instructions)."); }
   /* text to add to the artwork (TUVI 5191479: 'Compass in the centre with the following text below it in a basic font "Welcome To TUVI"';
      Elis 5191434: the portal's 'Added text information: Text: "Bienvenue à" Font: Arial Color: 405 Icy Grey Text: "Limousin" ...') */
   { const Q="[\"\u201c\u201d\u00ab\u00bb]", NQ="[^\"\u201c\u201d\u00ab\u00bb]", add=[];
