@@ -131,7 +131,7 @@ details[open] summary{margin-bottom:10px}
 
 <div class="wrap">
 <header class="top">
-  <h1>Logo Mat <span>Proof Studio</span> <small class="ver" title="Studio version and build date">v53 · 16 Dec 2026</small></h1>
+  <h1>Logo Mat <span>Proof Studio</span> <small class="ver" title="Studio version and build date">v54 · 18 Dec 2026</small></h1>
   <p>Drop the customer's logo, pick the mat style. It is redrawn as vectors, snapped to that style's yarn colours, placed on the mat, and packed as .ai + .wmf for upload.</p>
 </header>
 
@@ -2185,6 +2185,9 @@ function analyze(){
   for(let y=0;y<h;y++) for(const x of [0,w-1]){ const v=idx[y*w+x]; edge[v===TR?cents.length:v]++; edgeN++; }
   let bgC=-1, bgMax=0; for(let k=0;k<cents.length;k++) if(edge[k]>bgMax){bgMax=edge[k];bgC=k;}
   if(edge[cents.length]>bgMax || bgMax<0.5*edgeN) bgC=-1;
+  /* a page that is largely transparent is the page, even when the logo's own rules run along the picture edge (Lakeland 5192666: white
+     lines along top and bottom, white lettering, 47% transparent) */
+  if(bgC>=0 && window.TR_PAGE!==false){ let trn=0,bn=0; for(let i=0;i<N;i++){ if(idx[i]===TR) trn++; else if(idx[i]===bgC) bn++; } /* only when that colour is a big part of the artwork itself; a thin frame line along two edges (Bathrooms Connect 5185899, to be removed) is still the page */ if(trn>=0.3*N && edge[cents.length]>=0.1*edgeN && bn>=0.25*(N-trn)) bgC=-1; }
   if(bgC<0 && edge[cents.length]>=0.5*edgeN && cents.length>=3){
     // transparent page around opaque artwork: if the artwork's own outer rim is mostly one light colour (the white margin
     // of a pasted scan), that colour is the page too
@@ -2193,7 +2196,9 @@ function analyze(){
     let rk=0; for(let k=1;k<cents.length;k++) if(rim[k]>rim[rk]) rk=k;
     let ox0=w,oy0=h,ox1=-1,oy1=-1; for(let i=0;i<N;i++) if(idx[i]!==TR){ const x=i%w,y=(i-x)/w; if(x<ox0)ox0=x; if(x>ox1)ox1=x; if(y<oy0)oy0=y; if(y>oy1)oy1=y; }
     let bn=0, bo=0; for(let x=ox0;x<=ox1;x++) for(const y of [oy0,oy1]){ bn++; if(idx[y*w+x]!==TR) bo++; } for(let y=oy0;y<=oy1;y++) for(const x of [ox0,ox1]){ bn++; if(idx[y*w+x]!==TR) bo++; }
-    if(rn>0 && bo>=0.9*bn && rim[rk]>=0.45*rn && cents[rk].lab[0]>85) bgC=rk; }
+    /* a scan's margin is that colour along all four sides of the artwork; white lettering with rules running edge to edge is not (Lakeland 5192666) */
+    let sidesOk=0; for(const [a0,a1,fx] of [[ox0,ox1,x=>oy0*w+x],[ox0,ox1,x=>oy1*w+x],[oy0,oy1,y=>y*w+ox0],[oy0,oy1,y=>y*w+ox1]]){ let n=0,k=0; for(let t=a0;t<=a1;t++){ n++; if(idx[fx(t)]===rk) k++; } if(n && k>=0.8*n) sidesOk++; }
+    if(rn>0 && bo>=0.9*bn && rim[rk]>=0.45*rn && cents[rk].lab[0]>85 && sidesOk>=4) bgC=rk; }
   { let far=0,n=0; for(let i=0;i<Math.min(nFlat,samples.length);i++){ if(sNear[i]===bgC && !sFar[i]) continue; n++; far+=sFar[i]; } S.resid=n>30? far/n : 0; } // measured on the logo, not the backdrop
   // Photos and textured scans (a photo of an old mat, a painted sign): keep only the logo strokes, like a designer redrawing them.
   S.noise=speckRate(idx,w,h);
@@ -2916,6 +2921,8 @@ function decideBg(){ const p=pal(); S.bgNote="";
     if(isBlack && a && chromaOf(a.lab)>20 && S.work && (S.trN||0)>=0.005*S.work.w*S.work.h && !S.clusters.some(c=>c.bg && c!==a)){ a.panel=false; a.bg=false; S.bg=oy.label; S.bgNote="Coloured box on a transparent page kept as part of the logo on the order's "+oy.label+"."; return; }
     /* the customer filled in the logo colours as well (Flair Blinds 5192114: 108 Black, logo 308 Mid Grey + 140 White, photo of a green
        sign): the black was chosen, not left as the default; the designer kept it */
+    if(S.matFromArt && a){ const all=YARNS[p].filter(y=>!y.manual && !(S.negYarns||[]).includes(y.label)).map(y=>[de2000(a.lab,y.lab),y]).sort((u,v)=>u[0]-v[0]);
+      if(all.length){ S.bg=all[0][1].label; S.bgNote="Mat "+S.bg+": nearest to the picture's background, as the instructions ask"+((S.negYarns||[]).length?" (not "+S.negYarns.join(", ")+", already tried)":"")+"."; return; } }
     const filled= S.orderLogo && a && ![...(S.logoSet||[]), S.logoYarn].some(l=>{ const y=l&&yarnBy(p,l); return y && de2000(y.lab,a.lab)<15; });
     if(isBlack && a && !filled && chromaOf(a.lab)>20 && a.lab[0]>25 && a.lab[0]<92){ S.bg=a.yarn; S.bgNote="Background "+a.yarn+" taken from the artwork (the order showed the default black)."; }
     else S.bg=oy.label; return; }
@@ -3099,6 +3106,25 @@ function doTrace(){
   const lay=layout(), mmPerPx=lay.k||1, dpx=S.minDetail/mmPerPx;
   // each colour's own pixels; thin strokes of even width (outlines, script, rules) are redrawn as one even line first
   const own=order.map((g,li)=>{ const m=new Uint8Array(N); for(let i=0;i<N;i++) m[i]= layerOf[S.idx[i]]===li ? 1:0; return m; });
+  /* a small mark made of two colours (OCO 5192668: the thin, pale strokes of the (R) went light grey, the rest orange) is one colour in
+     the designer's file: a piece under 5% of the logo's size takes its main colour throughout */
+  if(window.SMALL_ONE!==false && own.length>=2){ const nl=own.length, lyr=new Int8Array(N).fill(-1); for(let li=0;li<nl;li++){ const m=own[li]; for(let i=0;i<N;i++) if(m[i]) lyr[i]=li; }
+    const cc=components(w,h,i=>lyr[i]>=0,()=>true); let X0=w,Y0=h,X1=-1,Y1=-1; for(let q=1;q<=cc.n;q++){ if(cc.x0[q]<X0)X0=cc.x0[q]; if(cc.y0[q]<Y0)Y0=cc.y0[q]; if(cc.x1[q]>X1)X1=cc.x1[q]; if(cc.y1[q]>Y1)Y1=cc.y1[q]; }
+    const L=Math.max(X1-X0,Y1-Y0), small=new Uint8Array(cc.n+1); let anyS=0; for(let q=1;q<=cc.n;q++) if(cc.size[q]>=20 && Math.max(cc.x1[q]-cc.x0[q],cc.y1[q]-cc.y0[q])<=0.05*L){ small[q]=1; anyS=1; }
+    if(anyS){ /* a ring and the letter inside it (the circle and the R of a (R)) are one mark */
+      const par=Int32Array.from({length:cc.n+1},(_,k)=>k), fnd=k=>{ while(par[k]!==k){ par[k]=par[par[k]]; k=par[k]; } return k; }, sm=[]; for(let q=1;q<=cc.n;q++) if(small[q]) sm.push(q);
+      for(const a of sm) for(const b of sm){ if(b<=a) continue; if(cc.x0[b]>=cc.x0[a]-1 && cc.x1[b]<=cc.x1[a]+1 && cc.y0[b]>=cc.y0[a]-1 && cc.y1[b]<=cc.y1[a]+1 || cc.x0[a]>=cc.x0[b]-1 && cc.x1[a]<=cc.x1[b]+1 && cc.y0[a]>=cc.y0[b]-1 && cc.y1[a]<=cc.y1[b]+1) par[fnd(a)]=fnd(b); }
+      const ct=new Float64Array((cc.n+1)*nl), cq=new Float64Array((cc.n+1)*nl), pe=new Float64Array((cc.n+1)*nl); for(let i=0;i<N;i++){ const q=cc.lab[i]; if(!q || !small[q]) continue; ct[fnd(q)*nl+lyr[i]]++; cq[q*nl+lyr[i]]++;
+        const x=i%w; if((x>0&&lyr[i-1]<0)||(x<w-1&&lyr[i+1]<0)||(i>=w&&lyr[i-w]<0)||(i<N-w&&lyr[i+w]<0)) pe[q*nl+lyr[i]]++; }
+      /* an outline: one piece holding both colours whose outer edge is mostly the neutral one (La Salvetat's white-rimmed orange accent) */
+      const outl=new Uint8Array(cc.n+1); for(const q of sm){ let used=0,tot=0,pt=0; for(let li=0;li<nl;li++){ if(cq[q*nl+li]>0) used++; tot+=cq[q*nl+li]; pt+=pe[q*nl+li]; } if(used<2 || !pt) continue;
+        for(let li=0;li<nl;li++) if(pe[q*nl+li]>=0.7*pt && cq[q*nl+li]<0.95*tot) outl[fnd(q)]=1; }
+      const chr=order.map(g=>{ const y=yarnBy(pal(),g.yarn), c=S.clusters[g.ks[0]]; return y? chromaOf(y.lab) : c? chromaOf(c.lab) : 0; });
+      const to=new Int16Array(cc.n+1).fill(-1); for(const q of sm){ if(fnd(q)!==q) continue; let b=0,tot=0,used=0; for(let li=0;li<nl;li++){ const v=ct[q*nl+li]; tot+=v; if(v>0) used++; if(v>ct[q*nl+b]) b=li; }
+        if(used!==2) continue; let o=-1; for(let li=0;li<nl;li++) if(li!==b && ct[q*nl+li]>0) o=li;
+        /* thin strokes fade toward the page: when one colour is neutral and the other vivid, the vivid one is the mark's colour */
+        if(!outl[q] && chr[b]<12 && chr[o]>=25 && ct[q*nl+o]>=0.25*tot) to[q]=o; /* only the faded case: an outline of another colour (La Salvetat's white round teal letters) stays */ }
+      for(let i=0;i<N;i++){ const q=cc.lab[i]; if(!q || !small[q]) continue; const r=to[fnd(q)]; if(r>=0 && lyr[i]!==r){ own[lyr[i]][i]=0; own[r][i]=1; } } } }
   // A line of lettering too small to tuft (Mason Brewing 5185628: "BREWERY · TAPROOM · CORNWALL" at about 2 cm under a 10 cm
   // "M"): designers leave it out. The top or bottom line, under 24 mm high and under 0.3 of the logo's biggest lettering, goes.
   /* v47: only lines too small to tuft at all. J&H 5186515 "INDEPENDENT VEHICLE SPECIALIST" (10 mm) was dropped and the designer
@@ -3937,9 +3963,12 @@ function readSpecial(p,sp){
     if(m){ const v=parseFloat(m[1].replace(",",".")); if(v>0 && v<60){ res.edgeCm=v; res.notes.push("Margin "+v+" cm from the edge (from instructions)."); } } }
   { const SYN={noir:"black",schwarz:"black",negro:"black",nero:"black",zwart:"black",blanc:"white",weiss:"white","weiß":"white",blanco:"white",bianco:"white",wit:"white"};
     for(const m of sp.toLowerCase().matchAll(/(?:\bno|\bnot|\bsans|\bpas\s+de|\bkein\w*|\bohne|\bsin|\bsenza|\bgeen|\bzonder|\bwithout)\s+([a-zà-ÿß]+)/g)) res.negWords.push(SYN[m[1]]||m[1]); }
+  /* "match the background as close as possible to the image" (Taste Perthshire 5192671): the mat is the picture's own backdrop */
+  if(/\bmatch\w*\s+(?:the\s+)?(?:background|backround|mat|base)\b[^.]{0,60}\b(?:image|picture|photo|artwork|attached|screenshot)\b|\b(?:background|mat)\s+(?:colou?r\s+)?(?:as|like)\s+(?:in\s+)?the\s+(?:image|picture|photo|artwork)\b/i.test(sp)) res.matFromArt=true;
   const clauses=sp.split(/\n|\/(?![\d])|;|\.(?=\s)/).map(c=>c.trim()).filter(Boolean);
   // "No black in background": a colour named after a no / not / sans / kein is one the customer does not want (Bricomarché 5158205)
-  const NEG=/(\bno|\bnot|\bsans|\bpas\s+(?:de|d'|en)|\bkein\w*|\bohne|\bsin|\bsenza|\bgeen|\bzonder|\bnon|\bwithout)\s+(?:\w+\s+)?$/i;
+  /* "I tried mushroom but the customer has asked for a better match" (Taste Perthshire 5192671): a yarn already tried and turned down */
+  const NEG=/(\bno|\bnot|\bsans|\bpas\s+(?:de|d'|en)|\bkein\w*|\bohne|\bsin|\bsenza|\bgeen|\bzonder|\bnon|\bwithout|\btried|\binstead\s+of|\brather\s+than|\bother\s+than|\bprobiert|\bessay[ée]|\bgeprobeerd)\s+(?:\w+\s+)?$/i;
   for(const cl of clauses){ const lcl=cl.toLowerCase(), posOf=c=>{ for(const k of [c.yarn.code, c.yarn.name, (c.yarn.name||"").split(" ").pop()]){ if(!k) continue; const i=lcl.indexOf(k.toLowerCase()); if(i>=0) return i; } return c.at; };
     const all=findCodes(p,cl), codes=all.filter(c=>{ const i=posOf(c); const neg=NEG.test(cl.slice(Math.max(0,i-18),i)); if(neg) res.neg.push(c.yarn.label); return !neg; }); if(!codes.length) continue;
     const bgPos=cl.search(BG_WORDS), lgPos=cl.search(LOGO_WORDS);
@@ -4048,7 +4077,7 @@ function fillFromOrder(txt){
   const num=v=>parseFloat(String(v).replace(",","."));
   const done=[], missed=[];
   // every order starts from a clean slate
-  S.edgeCm=null; S.alignX=null; S.alignY=null; S.fill=false; S.stackReq=false; S.addText=null; S.addTextHave=false; S.removeWord=null; S.replaceWith=null; S.logoCm=null; S.frameLine=false; S.roundBadge=null; S.tplMat=null; S.dropSmallOk=/\b(small|smaller|tiny|little|kleine?n?|petits?|petites?|peque[ñn][oa]s?|piccol[oi])\s+(text|texts|lettering|writing|schrift|texte?s?|letras|testo|line)\b[^.]{0,80}\b(remove|delete|leave out|omit|entfernen|weglassen|supprimer|enlever|quitar|eliminar|togliere)|\b(remove|delete|leave out|omit|entfernen|weglassen|supprimer|enlever|quitar|eliminar|togliere)\b[^.]{0,30}\b(small|smaller|tiny|kleine?n?|petits?|petites?|peque[ñn][oa]s?|piccol[oi])\s+(text|lettering|writing|schrift|texte?s?|letras|testo)/i.test(txt||""); S.bigger=1; S.textYarn=null; S.logoWord=null; S.colourMap=[]; S.innerPanel=null; S.bgLocked=false; S.bgSrc=null; S.bgOrder=null; S.photoReq=false; S.photoUser=false; S.logoSet=[]; S.logoYarn="auto"; S.photo=false; S.keepAll=false; S.orderNotes=[]; S.corner="square"; $("corner").value="square";
+  S.edgeCm=null; S.alignX=null; S.alignY=null; S.fill=false; S.stackReq=false; S.addText=null; S.addTextHave=false; S.matFromArt=false; S.negYarns=[]; S.removeWord=null; S.replaceWith=null; S.logoCm=null; S.frameLine=false; S.roundBadge=null; S.tplMat=null; S.dropSmallOk=/\b(small|smaller|tiny|little|kleine?n?|petits?|petites?|peque[ñn][oa]s?|piccol[oi])\s+(text|texts|lettering|writing|schrift|texte?s?|letras|testo|line)\b[^.]{0,80}\b(remove|delete|leave out|omit|entfernen|weglassen|supprimer|enlever|quitar|eliminar|togliere)|\b(remove|delete|leave out|omit|entfernen|weglassen|supprimer|enlever|quitar|eliminar|togliere)\b[^.]{0,30}\b(small|smaller|tiny|kleine?n?|petits?|petites?|peque[ñn][oa]s?|piccol[oi])\s+(text|lettering|writing|schrift|texte?s?|letras|testo)/i.test(txt||""); S.bigger=1; S.textYarn=null; S.logoWord=null; S.colourMap=[]; S.innerPanel=null; S.bgLocked=false; S.bgSrc=null; S.bgOrder=null; S.photoReq=false; S.photoUser=false; S.logoSet=[]; S.logoYarn="auto"; S.photo=false; S.keepAll=false; S.orderNotes=[]; S.corner="square"; $("corner").value="square";
   S.minDetail=3; $("minDetail").value=3; const ph0=$("photoMode"); if(ph0) ph0.checked=false;
   const id=(txt.match(/Design Number\s*:?\s*(\d{4,})/i)||txt.match(/Design Number[\s\S]{0,60}?\b(\d{6,8})\b/i)||[])[1]; if(id){ S.id=id; $("designId").value=id; done.push("design "+id); } else missed.push("design ID");
   const prod=(txt.match(/^[ \t]*\d+\s*-\s*(.*(?:impression|colou?r\s*star|promo|scrape).*)$/im)||[])[1]||"";
@@ -4082,7 +4111,7 @@ function fillFromOrder(txt){
     if(set.length===1){ S.logoYarn=set[0]; S.logoSet=[]; } else if(set.length>1){ S.logoSet=set; S.logoYarn="set"; }
     notes.push("logo "+set.join(" + ")+" (from instructions)"); }
   if(SP.edgeCm) S.edgeCm=SP.edgeCm;
-  S.alignX=SP.alignX; S.alignY=SP.alignY; S.fill=SP.fill; S.stackReq=!!SP.stack; S.addText=SP.addText||null; S.removeWord=SP.removeWord||null; S.replaceWith=SP.replaceWith||null; S.logoCm=SP.logoCm||null; S.frameLine=!!SP.frameLine; S.bigger=SP.bigger||1; S.textYarn=SP.textYarn? SP.textYarn.label : null; S.logoWord=SP.logoWord; S.colourMap=SP.colourMap; if(SP.logoWord){ S.orderLogo=true; notes.push("logo "+SP.logoWord); } if(SP.fill) notes.push("logo fills the mat"); if(SP.logo.length) S.orderLogo=true; if(SP.alignX||SP.alignY) notes.push("logo "+[SP.alignY,SP.alignX].filter(Boolean).join(" "));
+  S.alignX=SP.alignX; S.alignY=SP.alignY; S.fill=SP.fill; S.stackReq=!!SP.stack; S.addText=SP.addText||null; S.matFromArt=!!SP.matFromArt; S.negYarns=SP.neg||[]; S.removeWord=SP.removeWord||null; S.replaceWith=SP.replaceWith||null; S.logoCm=SP.logoCm||null; S.frameLine=!!SP.frameLine; S.bigger=SP.bigger||1; S.textYarn=SP.textYarn? SP.textYarn.label : null; S.logoWord=SP.logoWord; S.colourMap=SP.colourMap; if(SP.logoWord){ S.orderLogo=true; notes.push("logo "+SP.logoWord); } if(SP.fill) notes.push("logo fills the mat"); if(SP.logo.length) S.orderLogo=true; if(SP.alignX||SP.alignY) notes.push("logo "+[SP.alignY,SP.alignX].filter(Boolean).join(" "));
   if(SP.shape){ S.corner=SP.shape; $("corner").value=SP.shape; notes.push(SP.shape+" mat"); }
   if(SP.photo){ S.photoReq=true; notes.push("photo-realistic artwork requested"); }
   if(SP.keepAll){ S.keepAll=true; S.minDetail=1; $("minDetail").value=1; notes.push("keep all small details"); }
