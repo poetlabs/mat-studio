@@ -131,7 +131,7 @@ details[open] summary{margin-bottom:10px}
 
 <div class="wrap">
 <header class="top">
-  <h1>Logo Mat <span>Proof Studio</span> <small class="ver" title="Studio version and build date">v54 · 18 Dec 2026</small></h1>
+  <h1>Logo Mat <span>Proof Studio</span> <small class="ver" title="Studio version and build date">v55 · 22 Dec 2026</small></h1>
   <p>Drop the customer's logo, pick the mat style. It is redrawn as vectors, snapped to that style's yarn colours, placed on the mat, and packed as .ai + .wmf for upload.</p>
 </header>
 
@@ -1824,7 +1824,9 @@ function applyLogoYarn0(){ const p=pal();
     // a page-coloured pocket kept inside an emblem (the white inside a red hexagon outline) stays the mat colour when the mat is that colour
     const mat=yarnBy(p,S.bg), page=S.clusters.find(c=>c.bg&&!c.panel);
     for(const c of S.clusters) if(!c.bg){ c.hole=false; let b=ys[0],bd=1e9; const neu=chromaOf(c.lab)<12 || (c.lab[0]>88 && chromaOf(c.lab)<22) /* cream and off-white count as white (Axome 5189753: cream A went to C45 Sandalwood, the designer used C01 White) */, same=ys.filter(y=>(chromaOf(y.lab)<12)===neu), pool=same.length?same:ys; // dark grey text goes to the order's white, not its orange (Koronidis 5166599)
-      for(const y of pool){ const d=de2000(c.lab,y.lab); if(d<bd){bd=d;b=y;} }
+      /* a vivid colour keeps its strength: lost colour strength counts against a yarn (SPAR 5194194: the bright yellow stripes went to the
+         pale 394 Champagne, 22 vs 27 dE; the designer used the listed 127 Orange) */
+      { const cc=chromaOf(c.lab); let bs=1e9; for(const y of pool){ const d=de2000(c.lab,y.lab), sc=d+(cc>=50? 0.15*Math.max(0,cc-chromaOf(y.lab)) : 0); if(sc<bs){ bs=sc; bd=d; b=y; } } }
       const dm=mat&&page&&S.bgSrc&&de2000(c.lab,page.lab)<10? de2000(c.lab,mat.lab) : 1e9; if(dm<10 && dm<bd){ c.yarn=mat.label; c.de=dm; c.hole=true; continue; }
       // shading in the mat's own colour, far from every colour the order asks for (the near-black navy shadows of
       // Amaranta 5169639 on a C29 Navy mat, which went C27 Mid Blue and turned the pink flower blue): it is the mat
@@ -1832,7 +1834,7 @@ function applyLogoYarn0(){ const p=pal();
       /* a colour far from every colour the order lists keeps its own yarn: the list is short, not a recolour (Basra 5187331:
          order Yellow + Carmine Red, the blue shield halves and black outline all went red; the designer kept blue and black).
          Black or white outlines do so only when the order lists no black or white of its own. */
-      { const ext=!same.length && chromaOf(c.lab)<12 && (c.lab[0]<20 || c.lab[0]>92); if(bd>(ext?25:40)){ const own=nearestYarn(p,c.lab); if(own.de<15 && (chromaOf(c.lab)>=20 || ext)){ c.yarn=own.yarn.label; c.de=own.de; continue; } } }
+      { const ext=!same.length && chromaOf(c.lab)<12 && (c.lab[0]<20 || c.lab[0]>92); if(bd>(ext?25:40)){ const own=nearestYarn(p,c.lab); if(own.de<15 && (chromaOf(c.lab)>=10 || ext)){ c.yarn=own.yarn.label; c.de=own.de; continue; } /* dark muted colours too (SPAR 5194194: the navy castle, chroma 12, went red) */ } }
       c.yarn=b.label; c.de=bd; } return; }
   if(S.logoYarn==="auto" && S.textYarn){ const ty=yarnBy(p,S.textYarn); if(ty){ const ink=S.clusters.filter(c=>!c.bg), neu=ink.filter(c=>chromaOf(c.lab)<12);
       /* one-colour artwork that is all lettering (Paradiso 5185868: pale blue script on a photo, "écriture blanche") takes the colour too */
@@ -2024,7 +2026,7 @@ function matMock(img){ const w0=img.naturalWidth||img.width, h0=img.naturalHeigh
       /* matched on colour alone, the rectangle must hold nearly all of the artwork (a screenshot: only small UI text outside);
          a dark bar inside a logo on a dark-mat order is not a screen (Le Comptoir, Vossia, GT Solutions) */
       const aspOk=Math.abs(Math.log((bw/bh)/ar))<=Math.log(1.18);
-      if(!aspOk && touchE){ /* the band case: below it the sheet is mostly paper (details, thumbnails, signature) */
+      if(!aspOk && (touchE || (inMat && y0<0.25*h && bw>=0.6*w))){ /* the band case: below it the sheet is mostly paper (details, thumbnails, signature); also a box in the mat's colour at the top of an approval sheet (A+C 5194135) */
         let pp=0,pn=0; for(let y=y1+1;y<h;y++) for(let x=0;x<w;x++){ const i=(y*w+x)*4; pn++; if(d[i]>215&&d[i+1]>215&&d[i+2]>215) pp++; } /* white paper (the band itself is the commonest colour) */
         if(!pn || pp<0.6*pn || bh<0.3*h) continue; }
       else if(!aspOk){ let inside=0; for(let y=y0;y<=y1;y++) for(let x=x0;x<=x1;x++){ const i=(y*w+x)*4; if(lab[y*w+x]===n || d[i+3]<128) continue; inside++; } let out2=0; for(let y=0;y<h;y++) for(let x=0;x<w;x++){ if(x>=x0&&x<=x1&&y>=y0&&y<=y1) continue; const i=(y*w+x)*4; if(d[i+3]<128 || m[y*w+x]) continue; if(d[i]<200||d[i+1]<200||d[i+2]<200) out2++; }
@@ -2063,7 +2065,11 @@ function addTextArt(img){ const w=img.naturalWidth||img.width, h=img.naturalHeig
   const isBg=i=> d[i+3]<128 || (!transp && Math.abs(d[i]-bR)+Math.abs(d[i+1]-bG)+Math.abs(d[i+2]-bB)<=60);
   let x0=w,y0=h,x1=-1,y1=-1; const ink=new Map();
   for(let y=0;y<h;y++) for(let x=0;x<w;x++){ const i=(y*w+x)*4; if(isBg(i)) continue; if(x<x0)x0=x; if(x>x1)x1=x; if(y<y0)y0=y; if(y>y1)y1=y; const k=ek(i); ink.set(k,(ink.get(k)||0)+1); }
-  if(x1<x0) return null; const lw=x1-x0+1, lh=y1-y0+1, ik=[...ink.entries()].sort((a,b)=>b[1]-a[1])[0][0];
+  if(x1<x0) return null; const lw=x1-x0+1, lh=y1-y0+1, inks=[...ink.entries()].sort((a,b)=>b[1]-a[1]), itot=inks.reduce((t,e)=>t+e[1],0);
+  /* the text takes the artwork's colour that stands out most from the background, among its main colours (A+C 5194135: "Offsite" went the
+     dark grey of the "a" on black; the designer set it white) */
+  const kl=k=>{ const r=((k>>8)&15)*16+8, g=((k>>4)&15)*16+8, b=(k&15)*16+8; return 0.299*r+0.587*g+0.114*b; };
+  let ik=inks[0][0]; if(!transp){ const bl=kl(bk); let best=-1; for(const [k,n] of inks){ if(n<0.12*itot) break; const dl=Math.abs(kl(k)-bl); if(dl>best){ best=dl; ik=k; } } }
   const inkCss="rgb("+(((ik>>8)&15)*16+8)+","+(((ik>>4)&15)*16+8)+","+((ik&15)*16+8)+")";
   const lines=S.addText.map(a=>{ let col=inkCss; if(a.yarn){ const y=YARNS[pal()].find(v=>String(v.label).toUpperCase().startsWith(a.yarn+" ")); if(y&&y.hex) col=y.hex; }
     const fam=(a.font? '"'+a.font+'", ':"")+'Arial, "Helvetica Neue", Helvetica, "Liberation Sans", sans-serif', wt=a.font? "" : "bold ";
@@ -2077,8 +2083,33 @@ function addTextArt(img){ const w=img.naturalWidth||img.width, h=img.naturalHeig
   let y=pad; for(const l of above){ q.font=l.font; q.fillStyle=l.col; q.fillText(l.a.t,W/2,y+l.asc); y+=l.asc+l.desc+gap; }
   y=pad+hA+lh+gap; for(const l of below){ q.font=l.font; q.fillStyle=l.col; q.fillText(l.a.t,W/2,y+l.asc); y+=l.asc+l.desc+gap; }
   return o; }
+/* A screenshot that is nearly all one plain colour with a small design in it (B.market 5194129: an iPad screen, black, the logo small in the
+   middle, the status bar along the top and a mark in a corner): the bits hugging the top and bottom edges and the corners are screen
+   furniture; crop to the rest. */
+function screenEdges(img){ const W0=img.naturalWidth||img.width, H0=img.naturalHeight||img.height; if(!W0||!H0) return null;
+  const sc=Math.min(1,400/Math.max(W0,H0)), w=Math.max(1,Math.round(W0*sc)), h=Math.max(1,Math.round(H0*sc)), N=w*h;
+  const c=document.createElement("canvas"); c.width=w; c.height=h; const g=c.getContext("2d",{willReadFrequently:true}); g.drawImage(img,0,0,w,h); const d=g.getImageData(0,0,w,h).data;
+  const hist=new Map(); for(let i=0;i<N;i++){ if(d[i*4+3]<128) return null; const k=(d[i*4]>>4)<<8|(d[i*4+1]>>4)<<4|(d[i*4+2]>>4); hist.set(k,(hist.get(k)||0)+1); }
+  const [pk,pn]=[...hist.entries()].sort((a,b)=>b[1]-a[1])[0]; if(pn<0.8*N) return null;
+  const PR=((pk>>8)&15)*16+8, PG=((pk>>4)&15)*16+8, PB=(pk&15)*16+8, m=new Uint8Array(N);
+  for(let i=0;i<N;i++) if(Math.abs(d[i*4]-PR)+Math.abs(d[i*4+1]-PG)+Math.abs(d[i*4+2]-PB)>60) m[i]=1;
+  const cc=components(w,h,i=>m[i]===1,()=>true); if(!cc.n) return null;
+  const band=0.05*h, cor=0.07*Math.min(w,h); let edgeBits=0, X0=w,Y0=h,X1=-1,Y1=-1, kept=0;
+  for(let q=1;q<=cc.n;q++){ const x0=cc.x0[q],y0=cc.y0[q],x1=cc.x1[q],y1=cc.y1[q];
+    const top=y1<band, bot=y0>h-1-band, corner=(x1<cor||x0>w-1-cor)&&(y1<cor||y0>h-1-cor);
+    if(top||bot||corner){ edgeBits++; continue; } kept+=cc.size[q]; if(x0<X0)X0=x0; if(y0<Y0)Y0=y0; if(x1>X1)X1=x1; if(y1>Y1)Y1=y1; }
+  if(!edgeBits || X1<X0 || kept<30) return null;
+  const bw=X1-X0+1, bh=Y1-Y0+1; if(bw*bh>0.5*N) return null; /* the design is small in the screen */
+  if(Y0-band<0.03*h && h-1-band-Y1<0.03*h) return null;
+  /* the design is a solid box (B.market's grey panel with a thin white edge): crop just inside it, so its colour is the page */
+  let big=0; for(let q=1;q<=cc.n;q++) if(cc.size[q]>cc.size[big]||!big) { const x0=cc.x0[q],y0=cc.y0[q]; if(x0>=X0&&y0>=Y0&&cc.x1[q]<=X1&&cc.y1[q]<=Y1) big=q; }
+  if(big){ const A=(cc.x1[big]-cc.x0[big]+1)*(cc.y1[big]-cc.y0[big]+1); if(cc.size[big]>=0.9*A && A>=0.85*bw*bh){ const ins=Math.max(1.5,0.14*Math.min(bw,bh));
+      return {x:Math.round((X0+ins)/sc),y:Math.round((Y0+ins)/sc),w:Math.round((bw-2*ins)/sc),h:Math.round((bh-2*ins)/sc)}; } }
+  const pad=0.08*Math.max(bw,bh), x=Math.max(0,X0-pad), y=Math.max(0,Y0-pad), x2=Math.min(w,X1+1+pad), y2=Math.min(h,Y1+1+pad);
+  return {x:Math.round(x/sc),y:Math.round(y/sc),w:Math.round((x2-x)/sc),h:Math.round((y2-y)/sc)}; }
 function ingest(img,name,info){
   if(!S.cropSrc && window.LETTERBOX!==false){ const lb=letterbox(img); if(lb){ const c=document.createElement("canvas"); c.width=lb.w; c.height=lb.h; c.getContext("2d").drawImage(img,lb.x,lb.y,lb.w,lb.h,0,0,lb.w,lb.h); img=c; info+=" · screenshot bars cropped away"; } }
+  if(!S.cropSrc && window.SCREEN_EDGE!==false){ const se=screenEdges(img); if(se){ const c=document.createElement("canvas"); c.width=se.w; c.height=se.h; c.getContext("2d").drawImage(img,se.x,se.y,se.w,se.h,0,0,se.w,se.h); img=c; info+=" · screen edges cropped"; } }
   S.matMockCrop=false; S.matMockFull=false; if(!S.cropSrc && window.MAT_MOCK!==false){ const mm=matMock(img); if(mm){ const c=document.createElement("canvas"); c.width=mm.w; c.height=mm.h; c.getContext("2d").drawImage(img,mm.x,mm.y,mm.w,mm.h,0,0,mm.w,mm.h); img=c; info+=" · only the mat drawn on the sheet is used"; S.matMockCrop=true; S.matMockFull=!!mm.full; } }
   if(S.addText && !S.addTextHave && !S.cropSrc){ const at=addTextArt(img); if(at){ img=at; info+=" · text added: "+S.addText.map(a=>"\u201c"+a.t+"\u201d").join(", "); } }
   if(S.stackReq && !S.cropSrc){ const st=stackEmblem(img); if(st){ img=st; info+=" · emblem placed above the text"; } }
@@ -4034,6 +4065,9 @@ function readSpecial(p,sp){
     while((m=re.exec(sp))){ const f=m[2].match(/Font:\s*([A-Za-z][\w \-]{1,30}?)\s*(?=Colou?r:|$)/i), c=m[2].match(/Colou?r:\s*([A-Z]?\d{2,3})\b/i); add.push({t:m[1].trim(),font:f?f[1].trim():null,yarn:c?c[1].toUpperCase():null,pos:null}); }
     if(!add.length){ const r2=new RegExp("\\b(?:text|texte|tekst|texto|testo|schrift)\\b[^.\"\u201c\u00ab]{0,50}?\\b(below|under|underneath|beneath|above|on top|over|en dessous|au-dessus|onder|boven|unter|über|debajo|encima)\\b[^\"\u201c\u00ab]{0,60}"+Q+"("+NQ+"{2,60})"+Q,"i"), m2=sp.match(r2);
       if(m2) add.push({t:m2[2].trim(),font:/basic|simple|plain|standard/i.test(sp)?null:null,yarn:null,pos:/below|under|beneath|dessous|onder|unter|debajo/i.test(m2[1])?"below":"above"}); }
+    /* unquoted: "The wording Offsite to be added underneath the A&C Logo" (A+C 5194135) */
+    if(!add.length){ const m3=sp.match(/\b(?:wording|word|words|text|tekst|texte)\s+([A-Z0-9][\w&'.-]*(?:\s+[A-Z0-9][\w&'.-]*){0,3})\s+(?:to\s+be\s+|should\s+be\s+|must\s+be\s+)?(?:added|placed|put|written|set)\s+(underneath|under|below|beneath|above|on\s+top\s+of|over)\b/);
+      if(m3) add.push({t:m3[1].trim(),font:null,yarn:null,pos:/under|below|beneath/i.test(m3[2])?"below":"above"}); }
     if(add.length){ if(add.length===2 && !add[0].pos){ add[0].pos="above"; add[1].pos="below"; } for(const a of add) if(!a.pos) a.pos="below";
       res.addText=add; if(res.stack && !/\b(symbol|icon|emblem|logo|picture|image)\b[^.]{0,40}\b(above|on top)\b/i.test(t)){ res.stack=false; res.notes=res.notes.filter(n=>!/^Emblem placed above/.test(n)); }
       res.notes.push("Text to add: "+add.map(a=>"\u201c"+a.t+"\u201d "+a.pos+(a.yarn?" in "+a.yarn:"")).join(", ")+". Added in a plain sans if the artwork does not already have it: check the font."); } }
